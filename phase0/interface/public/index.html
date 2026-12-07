@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reel SaaS — Phase 0 (local)</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header>
+  <h1>Reel SaaS — Phase 0</h1>
+  <p>Raw video + elements + preset style → timeline → Remotion render → QA. Single user, local only.</p>
+  <span class="local">LOCAL ONLY · no auth · no billing · no cloud · audio is a silent placeholder in Phase 0</span>
+</header>
+<main>
+  <section class="step" id="step1">
+    <h2><span class="n">1</span>Upload raw video</h2>
+    <p class="hint">MP4 / MOV, talking-head or screen recording. The file stays on this machine (phase0/uploads/).</p>
+    <div class="drop" id="drop">Drop a video here, or click to choose<input type="file" id="videoInput" accept="video/*"></div>
+    <div id="videoMeta"></div>
+    <video id="videoPreview" controls muted playsinline></video>
+  </section>
+
+  <section class="step" id="step2">
+    <h2><span class="n">2</span>Elements to show</h2>
+    <p class="hint">Pre-filled with the free-listings example. Edit anything — no invented prices, reviews or testimonials.</p>
+    <div class="row">
+      <div><label>Hook headline</label><input type="text" id="hookHeadline" value="Stop paying to launch."></div>
+      <div><label>Hook subhead</label><input type="text" id="hookSubhead" value="237 free sites. One prompt."></div>
+    </div>
+    <div class="row">
+      <div><label>Product title</label><input type="text" id="productTitle" value="Free Listings for SaaS"></div>
+      <div><label>Product URL</label><input type="text" id="productUrl" value="github.com/sudhanshu12/free-listings-for-saas"></div>
+      <div><label>Product CTA label</label><input type="text" id="productCta" value="github.com/sudhanshu12/free-listings-for-saas"></div>
+    </div>
+    <label>Stat pills (value + label)</label>
+    <div id="statPills"></div>
+    <button type="button" class="secondary" id="addPill">+ Add stat pill</button>
+    <label>Terminal prompt</label>
+    <input type="text" id="terminalPrompt" value="paste PROMPT.md → agent submits one site at a time">
+    <label>Terminal log lines (one per line)</label>
+    <textarea id="terminalLogs">✓ Uneed — submitted
+✓ Launching Next — submitted
+✓ TinyLaunch — submitted</textarea>
+    <div class="row">
+      <div><label>Checklist title</label><input type="text" id="checklistTitle" value="237 confirmed-free"></div>
+      <div><label>Checklist progress %</label><input type="number" id="checklistPct" value="100" min="0" max="100"></div>
+    </div>
+    <label>Checklist rows (label + count)</label>
+    <div id="checklistRows"></div>
+    <button type="button" class="secondary" id="addCheckRow">+ Add checklist row</button>
+    <div class="row">
+      <div><label>Showcase title</label><input type="text" id="showcaseTitle" value="The whole list, verified"></div>
+      <div><label>Showcase tags (comma separated)</label><input type="text" id="showcaseTags" value="no card, no captcha run, agent pauses for codes"></div>
+    </div>
+    <label>Showcase stats (label + value)</label>
+    <div id="showcaseStats"></div>
+    <button type="button" class="secondary" id="addShowStat">+ Add showcase stat</button>
+    <div class="row">
+      <div><label>CTA keyword</label><input type="text" id="ctaKeyword" value="LISTINGS"></div>
+      <div><label>CTA handle</label><input type="text" id="ctaHandle" value="@typingtestexpert"></div>
+    </div>
+    <label>CTA prompt</label><input type="text" id="ctaPrompt" value="I'll DM you the repo and the paste-ready prompt.">
+    <label>CTA DM text</label><input type="text" id="ctaDm" value="Here's the repo + prompt — free.">
+    <label>Script (used for captions when faster-whisper is absent — those captions are estimates, labelled as such)</label>
+    <textarea id="scriptText">Stop paying to launch. 237 free sites, one prompt. Paste it, the agent submits them all.</textarea>
+  </section>
+
+  <section class="step" id="step3">
+    <h2><span class="n">3</span>Pick a style</h2>
+    <p class="hint">Preset only in Phase 0 — no reference-video extraction yet. Click a card to select it.</p>
+    <div class="preset-grid" id="presetGrid"><p class="muted">Loading presets…</p></div>
+    <div id="dnaTokens"></div>
+  </section>
+
+  <section class="step" id="step4">
+    <h2><span class="n">4</span>Build timeline</h2>
+    <p class="hint">Runs <code>scripts/build-timeline.mjs</code> on the server. Needs a video uploaded in step 1.</p>
+    <button type="button" id="buildBtn">Build timeline</button>
+    <div id="buildOut"></div>
+  </section>
+
+  <section class="step" id="step5">
+    <h2><span class="n">5</span>Render</h2>
+    <p class="hint">Runs <code>npx remotion render</code> as a background job (810 frames ≈ 1–2 min on this machine). Live preview is separate: run <code>npm start</code> in phase0/ and open <a href="http://localhost:3000" target="_blank" rel="noreferrer">Remotion Studio</a>.</p>
+    <button type="button" id="renderBtn" disabled>Render MP4</button>
+    <div id="renderOut"></div>
+  </section>
+
+  <section class="step" id="step6">
+    <h2><span class="n">6</span>Result</h2>
+    <div id="resultOut"><p class="muted">Nothing rendered yet.</p></div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

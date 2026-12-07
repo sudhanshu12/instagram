@@ -1,0 +1,196 @@
+#!/usr/bin/env node
+// phase0/scripts/build-timeline.mjs
+// Build a ProjectTimeline from a local raw video + elements JSON + preset.
+//   node scripts/build-timeline.mjs --video <mp4> --elements <json>
+//     --style <preset name|path> [--script <txt>] --out <timeline.json>
+//
+// Transcription — HONESTY RULE:
+//   * If faster-whisper is installed, it is used and word timestamps are real.
+//   * Otherwise the --script text (or the elements hook text) is spread
+//     EVENLY across the timeline. Those captions are ESTIMATES, not a
+//     transcript. The CLI prints a clear warning, and writes a sidecar
+//     <out>.meta.json with { transcriptionSource, estimated: true }.
+//     Never present estimated captions as a real transcript.
+// Phase 0 does NOT do: voice cloning, multi-reference merge, cloud render.
+// The raw video's audio is NOT wired into the render yet (see README).
+import { execFileSync, execSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PRESETS = {
+  obsidian: join(HERE, "..", "presets", "obsidian.json"),
+  "cream-editorial": join(HERE, "..", "presets", "cream-editorial.json"),
+  "brutalist-terminal": join(HERE, "..", "presets", "brutalist-terminal.json"),
+};
+
+function arg(name, required = false) {
+  const i = process.argv.indexOf(name);
+  if (i === -1 || !process.argv[i + 1]) {
+    if (required) { console.error(`Missing required arg: ${name} <value>`); process.exit(2); }
+    return null;
+  }
+  return process.argv[i + 1];
+}
+function ffprobe(file) {
+  const out = execFileSync("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", "-show_streams", file], { encoding: "utf8", maxBuffer: 10 * 1024 * 1024 });
+  return JSON.parse(out);
+}
+function parseFps(rate) {
+  const [n, d] = String(rate || "30/1").split("/").map(Number);
+  return d ? n / d : 30;
+}
+function commandExists(cmd) {
+  try { execSync(`command -v ${cmd}`, { stdio: "ignore" }); return true; } catch { return false; }
+}
+
+// faster-whisper / whisper write one .json per input; scan tmp dir for a
+// .json containing segments[].words[] and flatten the words.
+function parseWhisperDir(dir) {
+  const words = [];
+  let files = [];
+  try { files = readdirSync(dir).filter((f) => f.endsWith(".json")); } catch { return words; }
+  for (const f of files) {
+    try {
+      const data = JSON.parse(readFileSync(join(dir, f), "utf8"));
+      for (const seg of data.segments || []) {
+        for (const w of seg.words || []) words.push({ word: w.word, start: w.start, end: w.end });
+        // whisper (non-faster) has no per-word timestamps; skip those files
+      }
+    } catch { /* ignore unparseable json */ }
+  }
+  return words;
+}
+
+function tryWhisper(video, tmpDir) {
+  const bin = commandExists("faster-whisper") ? "faster-whisper" : commandExists("whisper") ? "whisper" : null;
+  if (!bin) return [];
+  try {
+    execFileSync(bin, [video, "--model", "tiny", "--word_timestamps", "True", "--output_format", "json", "--output_dir", tmpDir, "--language", "en"], { stdio: "pipe", timeout: 10 * 60 * 1000 });
+  } catch (e) {
+    console.warn(`[build-timeline] ${bin} failed (${String(e.message).split("\n")[0]}); falling back to script estimate.`);
+    return [];
+  }
+  return parseWhisperDir(tmpDir);
+}
+
+function main() {
+  const video = arg("--video", true);
+  const elementsPath = arg("--elements", true);
+  const style = arg("--style", true);
+  const scriptPath = arg("--script");
+  const out = arg("--out", true);
+  if (!existsSync(video)) { console.error(`Video not found: ${video}`); process.exit(2); }
+  if (!existsSync(elementsPath)) { console.error(`Elements not found: ${elementsPath}`); process.exit(2); }
+
+  const probe = ffprobe(video);
+  const vStream = probe.streams.find((s) => s.codec_type === "video") || {};
+  const aStream = probe.streams.find((s) => s.codec_type === "audio");
+  const videoDuration = parseFloat(probe.format.duration || vStream.duration || 0);
+  if (!videoDuration || videoDuration < 5) { console.error(`Video too short / unreadable duration: ${videoDuration}s`); process.exit(2); }
+  const fps = 30; // output is always 30fps in Phase 0
+  const sourceFps = parseFps(vStream.r_frame_rate);
+
+  const elements = JSON.parse(readFileSync(elementsPath, "utf8"));
+  const presetPath = PRESETS[style] || resolve(style);
+  if (!existsSync(presetPath)) { console.error(`Style preset not found: ${style} (looked at ${presetPath})`); process.exit(2); }
+  const styleDNA = JSON.parse(readFileSync(presetPath, "utf8"));
+
+  // Timeline length: use up to 27s of the raw video, beats scaled to fit.
+  const targetSec = Math.min(videoDuration, 27);
+  const durationFrames = Math.round(targetSec * fps);
+  const frac = { hook: 0.111, product: 0.222, workflow: 0.333, bridge: 0.148, cta: 0.186 };
+  const edges = [0];
+  for (const k of ["hook", "product", "workflow", "bridge", "cta"]) edges.push(Math.round(edges[edges.length - 1] + frac[k] * durationFrames));
+  edges[edges.length - 1] = durationFrames; // exact end
+  const [f0, f1, f2, f3, f4, f5] = edges;
+  const wfMid = Math.round((f2 + f3) / 2);
+
+  // --- Captions ------------------------------------------------------------
+  let captions = [];
+  let transcriptionSource = "none";
+  let estimated = true;
+  const tmpDir = mkdtempSync(join(tmpdir(), "reel-whisper-"));
+  try {
+    const whisperWords = tryWhisper(video, tmpDir);
+    if (whisperWords.length) {
+      captions = whisperWords.map((w) => ({
+        word: String(w.word).trim(),
+        startFrame: Math.max(0, Math.min(durationFrames - 1, Math.round(w.start * fps))),
+        endFrame: Math.max(1, Math.min(durationFrames, Math.round(w.end * fps))),
+      })).filter((c) => c.word && c.endFrame > c.startFrame);
+      if (captions.length) { transcriptionSource = "faster-whisper"; estimated = false; }
+    }
+  } finally { try { rmSync(tmpDir, { recursive: true, force: true }); } catch {} }
+
+  if (!captions.length) {
+    const rawScript = scriptPath && existsSync(scriptPath)
+      ? readFileSync(scriptPath, "utf8")
+      : "";
+    // An empty script file (e.g. an empty upload) falls back to hook text —
+    // an empty script must not produce zero captions.
+    const scriptText = rawScript.trim()
+      ? rawScript
+      : [elements.hook?.headline, elements.hook?.subhead].filter(Boolean).join(" ");
+    const words = scriptText.split(/\s+/).filter(Boolean);
+    const per = durationFrames / Math.max(1, words.length);
+    captions = words.map((word, i) => ({
+      word,
+      startFrame: Math.floor(i * per),
+      endFrame: Math.min(durationFrames, Math.floor((i + 1) * per)),
+    }));
+    transcriptionSource = scriptPath ? "script-estimate" : "elements-estimate";
+    estimated = true;
+    console.warn(`[build-timeline] WARNING: faster-whisper not installed/usable — captions are ESTIMATED (evenly spaced script words), NOT a real transcript. estimated=true. Install faster-whisper for real word timestamps.`);
+  } else {
+    console.log(`[build-timeline] Transcription: faster-whisper, ${captions.length} real word cues. estimated=false.`);
+  }
+
+  const hook = elements.hook || {};
+  const product = elements.product || {};
+  const terminal = elements.terminal || {};
+  const checklist = elements.checklist || {};
+  const showcase = elements.showcase || {};
+  const cta = elements.cta || {};
+
+  const timeline = {
+    version: 1,
+    id: `reel-${basename(video).replace(/\.[^.]+$/, "").replace(/[^a-z0-9-]/gi, "-").toLowerCase()}-${Date.now()}`,
+    title: product.title || hook.headline || "Untitled reel",
+    fps,
+    width: 1080,
+    height: 1920,
+    styleDNAId: styleDNA.name,
+    durationFrames,
+    scenes: [
+      { id: "s1-hook", beat: "hook", kind: "speaker", startFrame: f0, endFrame: f1, props: { headline: hook.headline || "", subhead: hook.subhead || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "whoosh", frame: f0 }] },
+      { id: "s2-product", beat: "product", kind: "browser_product_card", startFrame: f1, endFrame: f2, props: { url: product.url || "", title: product.title || "", statPills: product.statPills || [], ctaLabel: product.ctaLabel || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "pop", frame: f1 }] },
+      { id: "s3-workflow", beat: "workflow", kind: "terminal_command_card", startFrame: f2, endFrame: wfMid, props: { prompt: terminal.prompt || "", logLines: terminal.logLines || [] }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "typing", frame: f2 }] },
+      { id: "s3b-checklist", beat: "workflow", kind: "checklist_progress_card", startFrame: wfMid, endFrame: f3, props: { title: checklist.title || "", rows: checklist.rows || [], progressPct: checklist.progressPct ?? 100 }, audio: { source: "camera", tempo: 1 } },
+      { id: "s4-bridge", beat: "bridge", kind: "showcase_grid_card", startFrame: f3, endFrame: f4, props: { title: showcase.title || "", stats: showcase.stats || [], tags: showcase.tags || [] }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "ding", frame: f3 }] },
+      { id: "s5-cta", beat: "cta", kind: "comment_to_dm_card", startFrame: f4, endFrame: f5, props: { keyword: cta.keyword || "", prompt: cta.prompt || "", dmText: cta.dmText || "", handle: cta.handle || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "notification", frame: f4 }] },
+    ],
+    captions,
+    exports: [{ aspect: "9:16", width: 1080, height: 1920, codec: "h264", pixelFormat: "yuv420p" }],
+  };
+
+  writeFileSync(out, JSON.stringify(timeline, null, 2) + "\n");
+  const meta = {
+    generatedAt: new Date().toISOString(),
+    video: { path: resolve(video), durationSec: videoDuration, sourceFps, width: vStream.width, height: vStream.height, hasAudio: Boolean(aStream) },
+    stylePreset: styleDNA.name,
+    transcriptionSource,
+    estimated,
+    durationFrames,
+    note: estimated
+      ? "Captions are evenly-spaced estimates from the script/elements text, NOT word timestamps from the audio. Install faster-whisper for real captions."
+      : "Captions are real faster-whisper word timestamps.",
+  };
+  writeFileSync(`${out}.meta.json`, JSON.stringify(meta, null, 2) + "\n");
+  console.log(`[build-timeline] Wrote ${out} (${durationFrames} frames, ${targetSec.toFixed(1)}s, ${captions.length} caption cues, estimated=${estimated})`);
+  console.log(`[build-timeline] Meta: ${out}.meta.json`);
+}
+
+main();

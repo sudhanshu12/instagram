@@ -1,0 +1,332 @@
+{
+  "captions": [
+    {
+      "emphasis": true,
+      "endFrame": 18,
+      "startFrame": 0,
+      "word": "Stop"
+    },
+    {
+      "endFrame": 30,
+      "startFrame": 18,
+      "word": "paying"
+    },
+    {
+      "endFrame": 42,
+      "startFrame": 30,
+      "word": "to"
+    },
+    {
+      "emphasis": true,
+      "endFrame": 60,
+      "startFrame": 42,
+      "word": "launch."
+    },
+    {
+      "endFrame": 78,
+      "startFrame": 60,
+      "word": "237"
+    },
+    {
+      "endFrame": 90,
+      "startFrame": 78,
+      "word": "free"
+    },
+    {
+      "endFrame": 108,
+      "startFrame": 90,
+      "word": "sites,"
+    },
+    {
+      "endFrame": 126,
+      "startFrame": 108,
+      "word": "one"
+    },
+    {
+      "endFrame": 150,
+      "startFrame": 126,
+      "word": "prompt."
+    },
+    {
+      "endFrame": 168,
+      "startFrame": 150,
+      "word": "Paste"
+    },
+    {
+      "endFrame": 186,
+      "startFrame": 168,
+      "word": "it,"
+    },
+    {
+      "endFrame": 204,
+      "startFrame": 186,
+      "word": "the"
+    },
+    {
+      "endFrame": 222,
+      "startFrame": 204,
+      "word": "agent"
+    },
+    {
+      "emphasis": true,
+      "endFrame": 246,
+      "startFrame": 222,
+      "word": "submits"
+    },
+    {
+      "endFrame": 264,
+      "startFrame": 246,
+      "word": "them"
+    },
+    {
+      "endFrame": 282,
+      "startFrame": 264,
+      "word": "all."
+    }
+  ],
+  "durationFrames": 810,
+  "exports": [
+    {
+      "aspect": "9:16",
+      "codec": "h264",
+      "height": 1920,
+      "pixelFormat": "yuv420p",
+      "width": 1080
+    },
+    {
+      "aspect": "16:9",
+      "codec": "h264",
+      "height": 1080,
+      "pixelFormat": "yuv420p",
+      "width": 1920
+    }
+  ],
+  "fps": 30,
+  "height": 1920,
+  "id": "github-listings-reel-v1",
+  "scenes": [
+    {
+      "audio": {
+        "source": "camera",
+        "tempo": 1
+      },
+      "beat": "hook",
+      "endFrame": 90,
+      "id": "s1-hook",
+      "kind": "speaker",
+      "props": {
+        "headline": "Stop paying to launch.",
+        "subhead": "237 free sites. One prompt."
+      },
+      "sfx": [
+        {
+          "frame": 0,
+          "kind": "whoosh"
+        }
+      ],
+      "startFrame": 0
+    },
+    {
+      "audio": {
+        "source": "camera",
+        "tempo": 1
+      },
+      "beat": "product",
+      "endFrame": 270,
+      "id": "s2-product",
+      "kind": "browser_product_card",
+      "props": {
+        "ctaLabel": "github.com/sudhanshu12/free-listings-for-saas",
+        "cursor": {
+          "clickFrame": 210,
+          "x": 540,
+          "y": 960
+        },
+        "statPills": [
+          {
+            "label": "free sites",
+            "value": "237"
+          },
+          {
+            "label": "directories",
+            "value": "88"
+          },
+          {
+            "label": "launch sites",
+            "value": "10"
+          }
+        ],
+        "title": "Free Listings for SaaS",
+        "url": "github.com/sudhanshu12/free-listings-for-saas"
+      },
+      "sfx": [
+        {
+          "frame": 96,
+          "kind": "pop"
+        },
+        {
+          "frame": 210,
+          "kind": "click"
+        }
+      ],
+      "startFrame": 90
+    },
+    {
+      "audio": {
+        "source": "camera",
+        "tempo": 1
+      },
+      "beat": "workflow",
+      "endFrame": 405,
+      "id": "s3-workflow",
+      "kind": "terminal_command_card",
+      "props": {
+        "badges": [
+          "never pay",
+          "stop for codes"
+        ],
+        "logLines": [
+          "\u2713 Uneed \u2014 submitted",
+          "\u2713 Launching Next \u2014 submitted",
+          "\u2713 TinyLaunch \u2014 submitted"
+        ],
+        "prompt": "paste PROMPT.md \u2192 agent submits one site at a time"
+      },
+      "sfx": [
+        {
+          "frame": 276,
+          "kind": "typing"
+        }
+      ],
+      "startFrame": 270
+    },
+    {
+      "audio": {
+        "source": "camera",
+        "tempo": 1
+      },
+      "beat": "workflow",
+      "endFrame": 540,
+      "id": "s3b-checklist",
+      "kind": "checklist_progress_card",
+      "props": {
+        "progressPct": 100,
+        "rows": [
+          {
+            "count": 88,
+            "done": true,
+            "label": "Directories"
+          },
+          {
+            "count": 10,
+            "done": true,
+            "label": "Launch sites"
+          },
+          {
+            "count": 65,
+            "done": true,
+            "label": "Citations"
+          }
+        ],
+        "title": "237 confirmed-free"
+      },
+      "startFrame": 405
+    },
+    {
+      "audio": {
+        "source": "voice_patch",
+        "tempo": 0.92
+      },
+      "beat": "bridge",
+      "endFrame": 660,
+      "id": "s4-bridge",
+      "kind": "showcase_grid_card",
+      "props": {
+        "stats": [
+          {
+            "label": "Free sites",
+            "suffix": "",
+            "value": 237
+          },
+          {
+            "label": "Directories",
+            "suffix": "",
+            "value": 88
+          },
+          {
+            "label": "Marketplaces",
+            "suffix": "",
+            "value": 51
+          },
+          {
+            "label": "Citations",
+            "suffix": "",
+            "value": 65
+          }
+        ],
+        "tags": [
+          "no card",
+          "no captcha run",
+          "agent pauses for codes"
+        ],
+        "title": "The whole list, verified"
+      },
+      "sfx": [
+        {
+          "frame": 546,
+          "kind": "ding"
+        }
+      ],
+      "startFrame": 540
+    },
+    {
+      "audio": {
+        "source": "voice_patch",
+        "tempo": 0.95
+      },
+      "beat": "cta",
+      "endFrame": 810,
+      "id": "s5-cta",
+      "kind": "comment_to_dm_card",
+      "props": {
+        "dmText": "Here's the repo + prompt \u2014 free.",
+        "handle": "@typingtestexpert",
+        "keyword": "LISTINGS",
+        "prompt": "I'll DM you the repo and the paste-ready prompt."
+      },
+      "sfx": [
+        {
+          "frame": 666,
+          "kind": "notification"
+        },
+        {
+          "frame": 780,
+          "kind": "pop"
+        }
+      ],
+      "startFrame": 660
+    }
+  ],
+  "styleDNAId": "Obsidian Tech",
+  "title": "Github Listings Reel \u2014 237 free launch sites",
+  "version": 1,
+  "voicePatches": [
+    {
+      "audioSrc": "r2://voice-patches/bridge-v1.wav",
+      "id": "vp-bridge",
+      "sceneId": "s4-bridge",
+      "startFrame": 540,
+      "tempo": 0.92,
+      "text": "And every one of them is confirmed free \u2014 no card, no trial trap."
+    },
+    {
+      "audioSrc": "r2://voice-patches/cta-v1.wav",
+      "id": "vp-cta",
+      "sceneId": "s5-cta",
+      "startFrame": 660,
+      "tempo": 0.95,
+      "text": "Comment LISTINGS and I'll send you the repo."
+    }
+  ],
+  "width": 1080
+}
