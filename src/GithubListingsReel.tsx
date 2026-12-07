@@ -10,7 +10,7 @@
 // use requires a Remotion company licenseKey at render time.
 
 import React from "react";
-import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Audio, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import type { ReelInputProps, Scene, StyleDNA } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -176,6 +176,8 @@ export function GithubListingsReel({ styleDNA, timeline }: ReelInputProps) {
 
   return (
     <AbsoluteFill style={{ background: styleDNA.palette.background, fontFamily: styleDNA.typography.bodyFont }}>
+      {/* Audio: uploaded voiceover when timeline.audioFile is set, else the silence placeholder (public/silence.mp3). */}
+      <Audio src={staticFile(timeline.audioFile || "silence.mp3")} />
       <StageBackground dna={styleDNA} />
       <div style={{ position: "absolute", inset: 48, display: "flex", alignItems: "center", justifyContent: "center" }}>
         {activeScene && <SceneCard scene={activeScene} dna={styleDNA} />}

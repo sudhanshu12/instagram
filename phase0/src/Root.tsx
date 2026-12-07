@@ -21,7 +21,14 @@ export const RemotionRoot: React.FC = () => {
         // Remotion 4 Composition expects Record<string, unknown> props;
         // our component takes the stricter ReelInputProps.
         component={GithubListingsReel as unknown as React.ComponentType<Record<string, unknown>>}
+        // Duration comes from the timeline passed via --props, not from
+        // the example below: without this, every render was 810 frames
+        // (27s) even for a 6s timeline, and the QA duration check failed.
         durationInFrames={timeline.durationFrames ?? 810}
+        calculateMetadata={async ({ props }) => {
+          const p = props as unknown as ReelInputProps;
+          return { durationInFrames: p.timeline?.durationFrames ?? 810 };
+        }}
         fps={timeline.fps}
         width={timeline.width}
         height={timeline.height}

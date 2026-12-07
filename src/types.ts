@@ -152,6 +152,9 @@ export interface ProjectTimeline {
   styleDNAId: string;
   scenes: Scene[];
   captions: CaptionCue[];
+  /** Uploaded voiceover file (public/voiceover-<id>.mp3) when one was
+   *  supplied; unset means the render uses the silence placeholder. */
+  audioFile?: string;
   voicePatches?: VoicePatch[];
   exports?: {
     aspect: "9:16" | "16:9" | "4:5";

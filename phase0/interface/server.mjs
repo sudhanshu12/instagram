@@ -1,7 +1,9 @@
 // phase0/interface/server.mjs
-// Local-only web UI for Reel SaaS Phase 0. Node built-ins only — no express,
-// no new npm dependencies. Serves interface/public/ and proxies the Phase 0
-// CLI (build-timeline.mjs / remotion render / qa.mjs) behind HTTP APIs.
+// Simple web UI for Reel SaaS Phase 0 ("Reel Studio"). Node built-ins only
+// — no express, no new npm dependencies. Serves interface/public/ and
+// proxies the Phase 0 CLI (build-timeline.mjs / remotion render / qa.mjs)
+// behind HTTP APIs. One page: upload files → style reference → prompt →
+// Generate (build + render) → play / download.
 //   node interface/server.mjs   →  http://localhost:3001
 // Local only: binds 127.0.0.1, no auth, no billing, no cloud. Do not expose.
 import http from "node:http";
@@ -21,6 +23,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PHASE0 = resolve(HERE, "..");
 const PUBLIC = join(HERE, "public");
+const REMOTION_PUBLIC = join(PHASE0, "public"); // Remotion static dir (silence.mp3 lives here) — NOT the UI's public/ above.
 const PRESETS_DIR = join(PHASE0, "presets");
 const OUT_DIR = join(PHASE0, "out");
 const UPLOADS_DIR = join(PHASE0, "uploads");
@@ -91,10 +94,13 @@ function loadPresets() {
 
 // --- Minimal multipart/form-data parser (binary-safe) -----------------------
 // Parses a Buffer body using the boundary from the Content-Type header.
-// Returns { fields: Map<name, string>, files: Map<name, { filename, contentType, data: Buffer }> }.
+// Returns { fields: Map<name, string>, files: Map<name, { filename, contentType, data: Buffer }>, fileList: [{ name, filename, contentType, data }] }.
+// `files` keeps the first part per name; `fileList` keeps every file part
+// in order, so repeated fields like "assets" are not lost.
 function parseMultipart(body, boundary) {
   const fields = new Map();
   const files = new Map();
+  const fileList = [];
   const delim = Buffer.from(`--${boundary}`);
   let pos = body.indexOf(delim);
   if (pos === -1) return { fields, files };
@@ -117,11 +123,13 @@ function parseMultipart(body, boundary) {
       const typeMatch = headers.match(/Content-Type:\s*([^\r\n]+)/i);
       if (nameMatch) {
         if (fileMatch && fileMatch[1]) {
-          files.set(nameMatch[1], {
+          const file = {
             filename: fileMatch[1],
             contentType: (typeMatch && typeMatch[1].trim()) || "application/octet-stream",
             data: Buffer.from(data),
-          });
+          };
+          fileList.push({ name: nameMatch[1], ...file });
+          if (!files.has(nameMatch[1])) files.set(nameMatch[1], file);
         } else {
           fields.set(nameMatch[1], data.toString("utf8"));
         }
@@ -132,7 +140,7 @@ function parseMultipart(body, boundary) {
     pos = next;
     if (after === "--") break;
   }
-  return { fields, files };
+  return { fields, files, fileList };
 }
 
 function readBody(req) {
@@ -161,6 +169,14 @@ function readJsonBody(req) {
 function runNode(scriptArgs, cwd = PHASE0) {
   return new Promise((resolveRun) => {
     execFile("node", scriptArgs, { cwd, maxBuffer: 20 * 1024 * 1024, timeout: 15 * 60 * 1000 }, (err, stdout, stderr) => {
+      resolveRun({ code: err ? (err.code ?? 1) : 0, stdout: String(stdout || ""), stderr: String(stderr || "") });
+    });
+  });
+}
+// Run an external binary (ffmpeg) and capture its output.
+function runCmd(cmd, args, cwd = PHASE0) {
+  return new Promise((resolveRun) => {
+    execFile(cmd, args, { cwd, maxBuffer: 20 * 1024 * 1024, timeout: 10 * 60 * 1000 }, (err, stdout, stderr) => {
       resolveRun({ code: err ? (err.code ?? 1) : 0, stdout: String(stdout || ""), stderr: String(stderr || "") });
     });
   });
@@ -277,34 +293,88 @@ const server = http.createServer(async (req, res) => {
       const m = contentType.match(/multipart\/form-data;\s*boundary=(.+)/i);
       if (!m) return sendJson(res, 400, { error: "Expected multipart/form-data" });
       const body = await readBody(req);
-      const { fields, files } = parseMultipart(body, m[1].trim());
-      const video = files.get("video");
-      if (!video || !video.data.length) return sendJson(res, 400, { error: "No video file uploaded (field 'video')" });
+      const { fields, files, fileList } = parseMultipart(body, m[1].trim());
+      // Prompt is required — the video's words (captions) come from it.
+      const prompt = String(fields.get("prompt") || "").trim().slice(0, 5000);
+      if (!prompt) return sendJson(res, 400, { error: "Write a prompt — the video's words come from it" });
       const style = (fields.get("style") || "obsidian").trim();
       if (!/^[A-Za-z0-9-]+$/.test(style) || !existsSync(join(PRESETS_DIR, `${style}.json`))) {
         return sendJson(res, 400, { error: `Unknown preset: ${style}` });
       }
-      // Accept `elements` / `script` as text fields (what the UI sends)
-      // or as file parts (what curl -F "field=@file" sends).
-      let elementsRaw = fields.get("elements");
-      if (elementsRaw == null && files.get("elements")) elementsRaw = files.get("elements").data.toString("utf8");
-      elementsRaw = elementsRaw ?? "{}";
-      let script = fields.get("script");
-      if (script == null && files.get("script")) script = files.get("script").data.toString("utf8");
-      script = script ?? "";
-      let elements = {};
-      try { elements = JSON.parse(elementsRaw); } catch { return sendJson(res, 400, { error: "Field 'elements' is not valid JSON" }); }
+      // Assets: multiple files under "assets" (video / audio / image).
+      // A legacy single "video" part is also accepted as one asset.
+      const KIND_BY_EXT = {
+        ".mp4": "video", ".mov": "video", ".webm": "video", ".mkv": "video",
+        ".mp3": "audio", ".wav": "audio", ".m4a": "audio", ".ogg": "audio",
+        ".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image",
+      };
+      const classifyAsset = (file) => {
+        const ext = extname(file.filename || "").toLowerCase();
+        if (KIND_BY_EXT[ext]) return KIND_BY_EXT[ext];
+        const ct = String(file.contentType || "").toLowerCase();
+        if (ct.startsWith("video/")) return "video";
+        if (ct.startsWith("audio/")) return "audio";
+        if (ct.startsWith("image/")) return "image";
+        return null;
+      };
+      const rawAssets = [...fileList.filter((f) => f.name === "assets")];
+      const legacyVideo = files.get("video");
+      if (legacyVideo && legacyVideo.data.length) rawAssets.unshift({ name: "video", ...legacyVideo });
+      const assets = [];
+      for (const file of rawAssets) {
+        if (!file.data.length) continue;
+        const kind = classifyAsset(file);
+        if (!kind) return sendJson(res, 400, { error: `Unsupported file type: ${file.filename} — upload a video (.mp4/.mov/.webm/.mkv), audio (.mp3/.wav/.m4a/.ogg) or image (.jpg/.png/.webp)` });
+        assets.push({ ...file, kind });
+      }
+      const firstVideo = assets.find((a) => a.kind === "video");
+      const firstAudio = assets.find((a) => a.kind === "audio");
+      const firstImage = assets.find((a) => a.kind === "image");
+      if (!firstVideo && !firstImage) return sendJson(res, 400, { error: "Add a video or an image to generate" });
       const id = `reel-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}-${Math.random().toString(36).slice(2, 6)}`;
-      const videoPath = join(UPLOADS_DIR, `${id}-${safeName(video.filename)}`);
-      const elementsPath = join(UPLOADS_DIR, `${id}-elements.json`);
-      const scriptPath = join(UPLOADS_DIR, `${id}-script.txt`);
       const outPath = join(OUT_DIR, `${id}.timeline.json`);
-      writeFileSync(videoPath, video.data);
-      writeFileSync(elementsPath, JSON.stringify(elements, null, 2));
-      writeFileSync(scriptPath, script);
-      // Box 3 prompt: free text, saved with the timeline (notes for now;
-      // the revision chat that acts on it is Phase 3).
-      const prompt = String(fields.get("prompt") || "").trim().slice(0, 5000);
+      // Save every asset; only the first video / audio / image is USED —
+      // the rest are listed in the response and not used in the render.
+      const savedAssets = [];
+      for (let i = 0; i < assets.length; i++) {
+        const a = assets[i];
+        const savedPath = join(UPLOADS_DIR, `${id}-asset-${i}-${safeName(a.filename)}`);
+        writeFileSync(savedPath, a.data);
+        const used = a === firstVideo ? "video" : a === firstAudio ? "audio" : a === firstImage ? "image" : null;
+        savedAssets.push({ name: a.filename, kind: a.kind, size: a.data.length, used });
+        a.savedPath = savedPath;
+      }
+      let videoPath;
+      if (firstVideo) {
+        videoPath = firstVideo.savedPath;
+      } else {
+        // Image only: build a 27s 1080x1920 30fps clip (slow zoom) from it.
+        const clipPath = join(UPLOADS_DIR, `${id}-image-clip.mp4`);
+        const clip = await runCmd("ffmpeg", [
+          "-y", "-loop", "1", "-framerate", "30", "-i", firstImage.savedPath,
+          "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(zoom+0.0005,1.12)':d=810:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920:fps=30",
+          "-frames:v", "810", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "30", clipPath,
+        ]);
+        if (clip.code !== 0 || !existsSync(clipPath)) {
+          return sendJson(res, 500, { error: "Could not make a video clip from the image", log: (clip.stdout + clip.stderr).slice(-2000) });
+        }
+        videoPath = clipPath;
+      }
+      // Voiceover: first audio asset, converted to 48kHz stereo MP3 in
+      // Remotion's public/ so staticFile() can play it in the render.
+      let audioFile = null;
+      if (firstAudio) {
+        const voiceoverName = `voiceover-${id}.mp3`;
+        const voiceoverPath = join(REMOTION_PUBLIC, voiceoverName);
+        const conv = await runCmd("ffmpeg", [
+          "-y", "-i", firstAudio.savedPath,
+          "-ar", "48000", "-ac", "2", "-c:a", "libmp3lame", "-q:a", "4", voiceoverPath,
+        ]);
+        if (conv.code !== 0 || !existsSync(voiceoverPath)) {
+          return sendJson(res, 500, { error: "Could not convert the voiceover audio", log: (conv.stdout + conv.stderr).slice(-2000) });
+        }
+        audioFile = voiceoverName;
+      }
       // Box 2 style reference: an uploaded video file wins over a pasted URL.
       // A URL is only ever stored — never downloaded (ToS risk, see SAAS-SPEC).
       let reference = null;
@@ -326,12 +396,19 @@ const server = http.createServer(async (req, res) => {
           reference = { type: "url", url: refUrl };
         }
       }
+      // The new UI sends no elements: the build script gets an empty
+      // elements object and the prompt as the script, with --simple.
+      const elementsPath = join(UPLOADS_DIR, `${id}-elements.json`);
+      const scriptPath = join(UPLOADS_DIR, `${id}-script.txt`);
+      writeFileSync(elementsPath, "{}\n");
+      writeFileSync(scriptPath, prompt);
       const result = await runNode([
         "scripts/build-timeline.mjs",
         "--video", videoPath,
         "--elements", elementsPath,
         "--style", style,
         "--script", scriptPath,
+        "--simple",
         "--out", outPath,
       ]);
       if (result.code !== 0 || !existsSync(outPath)) {
@@ -340,13 +417,16 @@ const server = http.createServer(async (req, res) => {
       const timeline = JSON.parse(readFileSync(outPath, "utf8"));
       let meta = null;
       try { meta = JSON.parse(readFileSync(`${outPath}.meta.json`, "utf8")); } catch { /* meta is best effort */ }
-      // Persist prompt + reference on the timeline itself, so the props file
-      // built at render time carries them too.
-      if (prompt) timeline.prompt = prompt;
+      // Persist prompt + reference + audioFile + assets on the timeline
+      // itself, so the props file built at render time carries them too.
+      timeline.prompt = prompt;
       if (reference) timeline.reference = reference;
-      if (prompt || reference) writeFileSync(outPath, JSON.stringify(timeline, null, 2));
+      if (audioFile) timeline.audioFile = audioFile;
+      timeline.assets = savedAssets.map(({ name, kind, size, used }) => ({ name, kind, size, used }));
+      writeFileSync(outPath, JSON.stringify(timeline, null, 2));
       return sendJson(res, 200, {
-        id, timeline, meta, prompt: prompt || null, reference,
+        id, timeline, meta, prompt, reference, audioFile,
+        assets: timeline.assets,
         timelineUrl: `/out/${id}.timeline.json`,
         log: (result.stdout + result.stderr).slice(-2000),
       });

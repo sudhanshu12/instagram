@@ -3,116 +3,59 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Reel SaaS — Phase 0 (local)</title>
+<title>Reel Studio</title>
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
 <header>
-  <h1>Reel SaaS — Phase 0</h1>
-  <p>3 boxes → timeline → Remotion render → QA. Single user, local only.</p>
-  <span class="local">LOCAL ONLY · no auth · no billing · no cloud · audio is a silent placeholder in Phase 0</span>
+  <h1>Reel Studio</h1>
+  <p>Upload, pick a style, write a prompt — get a vertical video.</p>
+  <span class="local">Phase 0 preview · No sign-up</span>
 </header>
 <main>
-  <div class="boxes">
-    <!-- Box 1: raw video + elements (optional) -->
-    <section class="box" id="box1">
-      <h2><span class="n">1</span>Raw video + elements</h2>
-      <p class="hint">MP4 / MOV, talking-head or screen recording. The file stays on this machine (phase0/uploads/).</p>
-      <div class="drop" id="drop">Drop a video here, or click to choose<input type="file" id="videoInput" accept="video/*"></div>
-      <div id="videoMeta"></div>
-      <video id="videoPreview" controls muted playsinline></video>
-      <details id="elementsDetails">
-        <summary>Elements to show <span class="muted">(optional — pre-filled example)</span></summary>
-        <p class="hint">Edit anything — no invented prices, reviews or testimonials. Leave it closed to use the example as-is.</p>
-        <div class="row">
-          <div><label>Hook headline</label><input type="text" id="hookHeadline" value="Stop paying to launch."></div>
-          <div><label>Hook subhead</label><input type="text" id="hookSubhead" value="237 free sites. One prompt."></div>
-        </div>
-        <div class="row">
-          <div><label>Product title</label><input type="text" id="productTitle" value="Free Listings for SaaS"></div>
-          <div><label>Product URL</label><input type="text" id="productUrl" value="github.com/sudhanshu12/free-listings-for-saas"></div>
-          <div><label>Product CTA label</label><input type="text" id="productCta" value="github.com/sudhanshu12/free-listings-for-saas"></div>
-        </div>
-        <label>Stat pills (value + label)</label>
-        <div id="statPills"></div>
-        <button type="button" class="secondary" id="addPill">+ Add stat pill</button>
-        <label>Terminal prompt</label>
-        <input type="text" id="terminalPrompt" value="paste PROMPT.md → agent submits one site at a time">
-        <label>Terminal log lines (one per line)</label>
-        <textarea id="terminalLogs">✓ Uneed — submitted
-✓ Launching Next — submitted
-✓ TinyLaunch — submitted</textarea>
-        <div class="row">
-          <div><label>Checklist title</label><input type="text" id="checklistTitle" value="237 confirmed-free"></div>
-          <div><label>Checklist progress %</label><input type="number" id="checklistPct" value="100" min="0" max="100"></div>
-        </div>
-        <label>Checklist rows (label + count)</label>
-        <div id="checklistRows"></div>
-        <button type="button" class="secondary" id="addCheckRow">+ Add checklist row</button>
-        <div class="row">
-          <div><label>Showcase title</label><input type="text" id="showcaseTitle" value="The whole list, verified"></div>
-          <div><label>Showcase tags (comma separated)</label><input type="text" id="showcaseTags" value="no card, no captcha run, agent pauses for codes"></div>
-        </div>
-        <label>Showcase stats (label + value)</label>
-        <div id="showcaseStats"></div>
-        <button type="button" class="secondary" id="addShowStat">+ Add showcase stat</button>
-        <div class="row">
-          <div><label>CTA keyword</label><input type="text" id="ctaKeyword" value="LISTINGS"></div>
-          <div><label>CTA handle</label><input type="text" id="ctaHandle" value="@typingtestexpert"></div>
-        </div>
-        <label>CTA prompt</label><input type="text" id="ctaPrompt" value="I'll DM you the repo and the paste-ready prompt.">
-        <label>CTA DM text</label><input type="text" id="ctaDm" value="Here's the repo + prompt — free.">
-        <label>Script (used for captions when faster-whisper is absent — those captions are estimates, labelled as such)</label>
-        <textarea id="scriptText">Stop paying to launch. 237 free sites, one prompt. Paste it, the agent submits them all.</textarea>
-      </details>
-    </section>
-
-    <!-- Box 2: style reference -->
-    <section class="box" id="box2">
-      <h2><span class="n">2</span>Style reference</h2>
-      <p class="hint">Upload a reference video, or paste a video URL. One or the other — uploading a file replaces a pasted URL.</p>
-      <div class="drop" id="refDrop">Drop a reference video here, or click to choose<input type="file" id="refInput" accept="video/*"></div>
-      <div id="refMeta"></div>
-      <video id="refPreview" controls muted playsinline></video>
-      <div class="or">— or —</div>
-      <label>Video URL</label>
-      <input type="text" id="refUrl" placeholder="https://… (YouTube, Instagram, direct MP4 link…)">
-      <p class="hint">The URL is saved with the job — it is <b>not</b> downloaded. Upload the MP4 if you want the file on the server.</p>
-      <label>Or pick a preset style</label>
-      <div class="preset-grid" id="presetGrid"><p class="muted">Loading presets…</p></div>
-      <details>
-        <summary>Selected StyleDNA tokens</summary>
-        <div id="dnaTokens"></div>
-      </details>
-      <p class="hint">Style extraction from a reference is Phase 2 — today your reference is saved with the job, and the render uses the preset you pick above.</p>
-    </section>
-
-    <!-- Box 3: prompt -->
-    <section class="box" id="box3">
-      <h2><span class="n">3</span>Prompt</h2>
-      <p class="hint">Explain what you want, in your own words. Tone, pacing, what to emphasise, what to cut — anything.</p>
-      <textarea id="promptText" placeholder="e.g. Keep it fast and punchy. Open on the hook, spend most of the time on the workflow, and end with the CTA. Don't show the terminal for more than a few seconds."></textarea>
-      <p class="hint">Saved with the timeline and shown in the build summary. The render uses it as notes for now — the revision chat that acts on it is Phase 3.</p>
-    </section>
-  </div>
-
-  <section class="step" id="step4">
-    <h2><span class="n">4</span>Build timeline</h2>
-    <p class="hint">Runs <code>scripts/build-timeline.mjs</code> on the server. Needs a video uploaded in box 1.</p>
-    <button type="button" id="buildBtn">Build timeline</button>
-    <div id="buildOut"></div>
+  <section class="card" id="box1">
+    <h2>Upload your files</h2>
+    <p class="hint">Your raw video, a voiceover, or an image — all in one place. You can add more than one file.</p>
+    <div class="drop" id="drop">Drop files here, or click to choose<input type="file" id="assetInput" accept="video/*,audio/*,image/*" multiple></div>
+    <div id="assetList"></div>
   </section>
 
-  <section class="step" id="step5">
-    <h2><span class="n">5</span>Render</h2>
-    <p class="hint">Runs <code>npx remotion render</code> as a background job (810 frames ≈ 1–2 min on this machine). Live preview is separate: run <code>npm start</code> in phase0/ and open <a href="http://localhost:3000" target="_blank" rel="noreferrer">Remotion Studio</a>.</p>
-    <button type="button" id="renderBtn" disabled>Render MP4</button>
-    <div id="renderOut"></div>
+  <section class="card" id="box2">
+    <h2>Style reference</h2>
+    <p class="hint">Upload any reference video, or paste a video URL.</p>
+    <div class="drop" id="refDrop">Drop a reference video here, or click to choose<input type="file" id="refInput" accept="video/*"></div>
+    <div id="refMeta"></div>
+    <video id="refPreview" controls muted playsinline></video>
+    <div class="or">— or —</div>
+    <label for="refUrl">Video URL</label>
+    <input type="text" id="refUrl" placeholder="https://…">
+    <label>Preset style</label>
+    <div class="chips" id="presetChips"><p class="muted">Loading presets…</p></div>
+    <p class="hint">Style extraction from a reference is Phase 2 — today your reference is saved with the job and the render uses the preset you pick.</p>
   </section>
 
-  <section class="step" id="step6">
-    <h2><span class="n">6</span>Result</h2>
-    <div id="resultOut"><p class="muted">Nothing rendered yet.</p></div>
+  <section class="card" id="box3">
+    <h2>Prompt</h2>
+    <p class="hint">Write what you want, and how you want it. The video's words come from this text.</p>
+    <textarea id="promptText" placeholder="e.g. Keep it fast and punchy. Open on the hook, spend most of the time on the workflow, end with the CTA…"></textarea>
+  </section>
+
+  <button type="button" id="generateBtn" class="generate" disabled>Generate video</button>
+  <p id="generateHint" class="hint center">Add a video or an image to generate.</p>
+  <div id="generateStatus"></div>
+  <pre id="generateLog" hidden></pre>
+
+  <section class="card result" id="result" hidden>
+    <h2>Your video</h2>
+    <video id="resultVideo" controls playsinline></video>
+    <p id="qaLine" class="muted"></p>
+    <p><a id="downloadBtn" href="#" download><button type="button">Download MP4</button></a></p>
+    <p class="hint">Not happy with it? Edit your prompt above and hit Generate again.</p>
+  </section>
+
+  <section class="card" id="historyCard" hidden>
+    <h2>Earlier videos this session</h2>
+    <ul id="historyList"></ul>
   </section>
 </main>
 <script src="/app.js"></script>

@@ -75,27 +75,42 @@ node interface/server.mjs   # or: npm run interface
 # open http://localhost:3001
 ```
 
-Three input boxes, then Build / Render / Result: (1) raw video upload
-(drag/drop, shows name/size/duration) + elements form, optional and
-collapsed by default — pre-filled with the free-listings example,
-stat pills / checklist rows add/remove, (2) style reference — upload
-a reference video or paste a video URL (file wins if both; a URL is
-stored only, never downloaded), or pick one of the 3 preset cards
-with swatches + font names, DNA tokens shown, (3) prompt box — free
-text, saved with the timeline. Style extraction from a reference is
-Phase 2: today the reference is saved with the job and the render
-uses the preset. The prompt is notes for now; the revision chat that
-acts on it is Phase 3. Then (4) Build timeline — beats list, frame
-ranges, caption count, and the estimated-transcript warning when
-faster-whisper is absent, (5) Render — live log tail while the
-background job runs, (6) Result — QA PASS/FAIL table + Download MP4.
+One page, three boxes, one button. (1) Upload your files — one drop
+zone for a raw video, a voiceover audio file, or an image (several
+allowed); each file shows as a card with a preview, name, size and a
+Remove button. Generate stays disabled until there is a video or an
+image. (2) Style reference — upload a reference video or paste a
+video URL (file wins if both; a URL is stored only, never downloaded),
+or pick one of the 3 preset chips. Style extraction from a reference
+is Phase 2: today the reference is saved with the job and the render
+uses the preset. (3) Prompt — free text, required; the video's words
+(captions) come from it. Then the big Generate button builds the
+timeline and renders, with a live log; the finished video plays on
+the page with a Download button and a one-line quality check.
+Not happy? Edit the prompt and hit Generate again — a new video is
+made and the player updates. Earlier videos stay listed below it
+for the session.
+
+Voiceover: the first audio file is converted to 48 kHz stereo MP3
+(`public/voiceover-<id>.mp3`) and plays in the render
+(`timeline.audioFile`); with no audio the render uses the silence
+placeholder. Image only: a 27 s 1080×1920 30 fps clip with a slow
+zoom is made from the first image and used as the raw video. Extra
+files beyond the first video / audio / image are saved and listed,
+but not used in the render — the page says so. Scenes come from the
+prompt (`--simple` in build-timeline.mjs): up to 5 prompt
+lines/sentences, each one speaker scene, duration split evenly.
+Captions are estimates from the prompt when faster-whisper is
+absent, labelled as such.
 
 APIs (all local): `GET /api/health`, `GET /api/presets`,
-`POST /api/build` (multipart: `video` file + `elements` JSON string +
-`script` text + `style` preset), `POST /api/render` (`{timelineId, style}`),
+`POST /api/build` (multipart: `assets` files (video/audio/image, several)
++ `reference` video file + `referenceUrl` + `prompt` (required) +
+`style` preset), `POST /api/render` (`{timelineId, style}`),
 `GET /api/render/:jobId`, `GET /out/<file>` (MP4 / timeline download,
 path-traversal blocked). Uploads go to `phase0/uploads/`, renders to
-`phase0/out/` — both gitignored.
+`phase0/out/` — both gitignored. Voiceovers land in `phase0/public/`
+as `voiceover-<id>.mp3` (gitignored).
 
 Live preview is separate from the interface: run `npm start` in
 phase0/ and open Remotion Studio at http://localhost:3000.

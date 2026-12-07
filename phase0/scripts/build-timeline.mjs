@@ -4,6 +4,11 @@
 //   node scripts/build-timeline.mjs --video <mp4> --elements <json>
 //     --style <preset name|path> [--script <txt>] --out <timeline.json>
 //
+// --simple: build the scenes from the script text (the prompt) instead
+// of the fixed 6 example scenes — up to 5 prompt lines/sentences, each
+// one "speaker" scene, duration split evenly. Used by the new simple UI;
+// the CLI and the old examples still use the fixed path.
+//
 // Transcription — HONESTY RULE:
 //   * If faster-whisper is installed, it is used and word timestamps are real.
 //   * Otherwise the --script text (or the elements hook text) is spread
@@ -44,6 +49,41 @@ function parseFps(rate) {
 }
 function commandExists(cmd) {
   try { execSync(`command -v ${cmd}`, { stdio: "ignore" }); return true; } catch { return false; }
+}
+
+// --simple: build the scenes from the prompt text instead of the fixed
+// 6 example scenes. Split the prompt into lines, then sentences; up to
+// 5 non-empty lines/sentences each become one "speaker" scene, evenly
+// splitting the duration. Title = first line. Captions still come from
+// the script-estimate path (script = prompt). The non-simple path below
+// is unchanged.
+function splitPromptLines(scriptText) {
+  const segments = [];
+  for (const line of String(scriptText || "").split("\n")) {
+    for (const part of line.split(/(?<=[.!?])\s+/)) {
+      const s = part.trim();
+      if (s) segments.push(s);
+      if (segments.length >= 5) return segments;
+    }
+  }
+  return segments;
+}
+function buildSimpleScenes(scriptText, durationFrames) {
+  const segments = splitPromptLines(scriptText);
+  const lines = segments.length ? segments : [String(scriptText || "").trim() || "Untitled reel"];
+  const n = lines.length;
+  const scenes = lines.map((line, i) => ({
+    id: `s${i + 1}-simple`,
+    beat: "custom",
+    kind: "speaker",
+    startFrame: Math.round((i * durationFrames) / n),
+    endFrame: Math.round(((i + 1) * durationFrames) / n),
+    props: { headline: line, subhead: "" },
+    audio: { source: "camera", tempo: 1 },
+    sfx: [{ kind: "pop", frame: Math.round((i * durationFrames) / n) }],
+  }));
+  scenes[scenes.length - 1].endFrame = durationFrames; // exact end
+  return scenes;
 }
 
 // faster-whisper / whisper write one .json per input; scan tmp dir for a
@@ -155,23 +195,32 @@ function main() {
   const showcase = elements.showcase || {};
   const cta = elements.cta || {};
 
-  const timeline = {
-    version: 1,
-    id: `reel-${basename(video).replace(/\.[^.]+$/, "").replace(/[^a-z0-9-]/gi, "-").toLowerCase()}-${Date.now()}`,
-    title: product.title || hook.headline || "Untitled reel",
-    fps,
-    width: 1080,
-    height: 1920,
-    styleDNAId: styleDNA.name,
-    durationFrames,
-    scenes: [
+  const simple = process.argv.includes("--simple");
+  // The script text (the prompt, in simple mode) is the source of the
+  // simple scenes' headlines and of the estimated captions.
+  const simpleScriptText = scriptPath && existsSync(scriptPath) ? readFileSync(scriptPath, "utf8") : "";
+  const simpleScenes = simple ? buildSimpleScenes(simpleScriptText, durationFrames) : null;
+  const fixedScenes = [
       { id: "s1-hook", beat: "hook", kind: "speaker", startFrame: f0, endFrame: f1, props: { headline: hook.headline || "", subhead: hook.subhead || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "whoosh", frame: f0 }] },
       { id: "s2-product", beat: "product", kind: "browser_product_card", startFrame: f1, endFrame: f2, props: { url: product.url || "", title: product.title || "", statPills: product.statPills || [], ctaLabel: product.ctaLabel || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "pop", frame: f1 }] },
       { id: "s3-workflow", beat: "workflow", kind: "terminal_command_card", startFrame: f2, endFrame: wfMid, props: { prompt: terminal.prompt || "", logLines: terminal.logLines || [] }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "typing", frame: f2 }] },
       { id: "s3b-checklist", beat: "workflow", kind: "checklist_progress_card", startFrame: wfMid, endFrame: f3, props: { title: checklist.title || "", rows: checklist.rows || [], progressPct: checklist.progressPct ?? 100 }, audio: { source: "camera", tempo: 1 } },
       { id: "s4-bridge", beat: "bridge", kind: "showcase_grid_card", startFrame: f3, endFrame: f4, props: { title: showcase.title || "", stats: showcase.stats || [], tags: showcase.tags || [] }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "ding", frame: f3 }] },
       { id: "s5-cta", beat: "cta", kind: "comment_to_dm_card", startFrame: f4, endFrame: f5, props: { keyword: cta.keyword || "", prompt: cta.prompt || "", dmText: cta.dmText || "", handle: cta.handle || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "notification", frame: f4 }] },
-    ],
+  ];
+
+  const timeline = {
+    version: 1,
+    id: `reel-${basename(video).replace(/\.[^.]+$/, "").replace(/[^a-z0-9-]/gi, "-").toLowerCase()}-${Date.now()}`,
+    title: simple
+      ? (String(simpleScriptText).split("\n").map((l) => l.trim()).find(Boolean) || "Untitled reel")
+      : (product.title || hook.headline || "Untitled reel"),
+    fps,
+    width: 1080,
+    height: 1920,
+    styleDNAId: styleDNA.name,
+    durationFrames,
+    scenes: simple ? simpleScenes : fixedScenes,
     captions,
     exports: [{ aspect: "9:16", width: 1080, height: 1920, codec: "h264", pixelFormat: "yuv420p" }],
   };

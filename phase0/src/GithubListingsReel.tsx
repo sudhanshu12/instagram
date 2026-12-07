@@ -1,11 +1,11 @@
 // phase0/src/GithubListingsReel.tsx — adapted copy of
 // reel-saas-engine/src/GithubListingsReel.tsx (original untouched).
-// Phase 0 change, and the ONLY behavioural change: a silent audio track
-// (public/silence.mp3) is mixed in so the rendered MP4 always has an
-// audio stream and passes qa.mjs. This is a PLACEHOLDER, not real audio:
-// Phase 0 does not wire the raw video's camera audio into the render.
-// Phase 1 replaces it with the raw video's audio (trimmed per scene,
-// loudnorm -14 LUFS) and voice patches. Do not mistake silence for voice.
+// Audio: the uploaded voiceover when timeline.audioFile is set
+// (public/voiceover-<id>.mp3, converted from the user's audio upload),
+// otherwise the silent placeholder (public/silence.mp3) so the rendered
+// MP4 always has an audio stream and passes qa.mjs. Phase 1 replaces
+// this with the raw video's audio (trimmed per scene, loudnorm -14 LUFS)
+// and voice patches. Do not mistake silence for voice.
 
 import React from "react";
 import { AbsoluteFill, Audio, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
@@ -174,8 +174,8 @@ export function GithubListingsReel({ styleDNA, timeline }: ReelInputProps) {
 
   return (
     <AbsoluteFill style={{ background: styleDNA.palette.background, fontFamily: styleDNA.typography.bodyFont }}>
-      {/* Phase 0 placeholder audio — see header comment. */}
-      <Audio src={staticFile("silence.mp3")} />
+      {/* Audio: uploaded voiceover when timeline.audioFile is set, else the silence placeholder — see header comment. */}
+      <Audio src={staticFile(timeline.audioFile || "silence.mp3")} />
       <StageBackground dna={styleDNA} />
       <div style={{ position: "absolute", inset: 48, display: "flex", alignItems: "center", justifyContent: "center" }}>
         {activeScene && <SceneCard scene={activeScene} dna={styleDNA} />}
