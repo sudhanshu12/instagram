@@ -33,12 +33,6 @@ button.danger { background:transparent; border:1px solid var(--bad); color:var(-
 .attachment .file-icon { width:96px; height:128px; display:flex; align-items:center; justify-content:center; font-size:32px; background:#000; border-radius:8px; flex:0 0 auto; }
 .att-info { flex:1; min-width:0; }
 .att-name { font-weight:600; word-break:break-word; }
-/* Preset chips — small and selectable. */
-.chips { display:flex; gap:10px; flex-wrap:wrap; }
-.chip { display:flex; align-items:center; gap:8px; background:var(--surface2); border:2px solid var(--border); border-radius:999px; padding:8px 14px; margin:0; font-weight:600; font-size:14px; }
-.chip.selected { border-color:var(--accent); }
-.chip .swatches { display:flex; gap:4px; }
-.chip .swatches span { width:16px; height:16px; border-radius:50%; border:1px solid rgba(255,255,255,.25); display:inline-block; }
 pre { background:#0a0a0f; border:1px solid var(--border); border-radius:10px; padding:12px; overflow:auto; font-size:12px; max-height:320px; white-space:pre-wrap; }
 .warn { background:#3a2a00; border:1px solid var(--warn); color:#fde68a; border-radius:10px; padding:10px 12px; font-size:14px; margin-top:10px; }
 .ok { color:var(--good); font-weight:700; }

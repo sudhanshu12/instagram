@@ -7,6 +7,7 @@ export type Beat = "hook" | "product" | "workflow" | "bridge" | "cta" | "custom"
 
 export type SceneKind =
   | "speaker"
+  | "image_card"
   | "browser_product_card"
   | "terminal_command_card"
   | "checklist_progress_card"
@@ -98,7 +99,7 @@ export interface SceneAudio {
 
 /** Card-specific props. No colours/fonts here — those come from StyleDNA. */
 export type SceneProps =
-  | { headline?: string; subhead?: string; speakerSrc?: string }
+  | { headline?: string; subhead?: string; speakerSrc?: string; imageSrc?: string }
   | {
       url: string;
       title: string;

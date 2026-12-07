@@ -6,8 +6,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   assets: [], // File objects, in the order added
   referenceFile: null,
-  presets: [],
-  style: "obsidian",
+  style: "obsidian", // fixed default — no preset picker on the page
   timelineId: null,
   jobId: null,
   pollTimer: null,
@@ -74,7 +73,7 @@ $("assetInput").onchange = (e) => { addAssets(e.target.files); e.target.value = 
 ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", (e) => addAssets(e.dataTransfer.files));
 
-// --- Box 2: style reference + preset chips ---------------------------------
+// --- Box 2: style reference ---------------------------------------------------
 function setReference(file) {
   if (!file) return;
   state.referenceFile = file;
@@ -99,30 +98,6 @@ $("refUrl").addEventListener("input", () => {
     $("refMeta").textContent = "";
   }
 });
-
-async function loadPresets() {
-  try {
-    const r = await fetch("/api/presets");
-    const data = await r.json();
-    state.presets = data.presets || [];
-    const wrap = $("presetChips");
-    wrap.innerHTML = "";
-    state.presets.forEach((p) => {
-      const chip = el("button", "chip" + (p.id === state.style ? " selected" : ""));
-      chip.type = "button";
-      const sw = ["background", "accent", "highlight"].map((k) => `<span style="background:${p.palette[k] || "#888"}" title="${k}"></span>`).join("");
-      chip.innerHTML = `<span class="chip-name">${esc(p.name)}</span><span class="swatches">${sw}</span>`;
-      chip.onclick = () => {
-        state.style = p.id;
-        document.querySelectorAll(".chip").forEach((c) => c.classList.remove("selected"));
-        chip.classList.add("selected");
-      };
-      wrap.appendChild(chip);
-    });
-  } catch (e) {
-    $("presetChips").innerHTML = `<p class="fail">Could not load presets: ${esc(e.message)}</p>`;
-  }
-}
 
 // --- Generate: build → render → poll ---------------------------------------
 function setStatus(html) { $("generateStatus").innerHTML = html; }
@@ -165,7 +140,13 @@ $("generateBtn").onclick = async () => {
     const extra = (data.assets || []).filter((a) => !a.used);
     const extraLine = extra.length
       ? `<p class="muted">${extra.length} extra file${extra.length > 1 ? "s" : ""} saved but not used in this render: ${extra.map((a) => esc(a.name)).join(", ")}.</p>` : "";
-    setStatus(`<p><span class="ok">Timeline built.</span> ${data.timeline.durationFrames} frames · ${data.timeline.captions.length} caption cues.</p>${extraLine}`);
+    const plannerLine = data.planner === "gemini"
+      ? `<p class="muted">Planned by AI.</p>`
+      : `<p class="muted">AI unavailable — used the simple plan.</p>`;
+    const photoCount = (data.images || []).filter((i) => i.status === "ok").length;
+    const imageLine = photoCount
+      ? `<p class="muted">${photoCount} scene${photoCount > 1 ? "s" : ""} got a photo.</p>` : "";
+    setStatus(`<p><span class="ok">Timeline built.</span> ${data.timeline.durationFrames} frames · ${data.timeline.captions.length} caption cues.</p>${plannerLine}${imageLine}${extraLine}`);
     if (data.log) setLog(data.log.split("\n").slice(-20));
     // Render
     btn.textContent = "Rendering… (this takes 1–2 minutes)";
@@ -232,5 +213,4 @@ function renderHistory() {
   });
 }
 
-loadPresets();
 renderAssets();

@@ -5,4 +5,5 @@ phase0/out/
 phase0/uploads/
 *.mp4
 *.mp3
+.env
 .DS_Store

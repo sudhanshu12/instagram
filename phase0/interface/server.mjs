@@ -31,6 +31,137 @@ const PORT = 3001;
 const HOST = "127.0.0.1";
 const MAX_BODY = 2 * 1024 * 1024 * 1024; // 2 GB — raw video uploads
 
+// --- Gemini planner key (Slice 1) ------------------------------------------
+// Key source: GEMINI_API_KEY env var, else phase0/.env (KEY=VALUE lines).
+// .env is gitignored — the key must never be pushed, logged, or returned
+// in a response. The planner is best-effort: any failure falls back to
+// the --simple path, and the build never fails because of the planner.
+function readDotEnv() {
+  const out = {};
+  try {
+    for (const raw of readFileSync(join(PHASE0, ".env"), "utf8").split("\n")) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#")) continue;
+      const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+      if (!m) continue;
+      let v = m[2].trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      out[m[1]] = v;
+    }
+  } catch { /* no .env — fine, the planner just stays off */ }
+  return out;
+}
+const DOTENV = readDotEnv();
+function geminiKey() {
+  return process.env.GEMINI_API_KEY || DOTENV.GEMINI_API_KEY || null;
+}
+
+// Strict validation of a Gemini plan. Returns a cleaned plan or null.
+function validatePlan(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  if (typeof obj.script !== "string" || !obj.script.trim() || obj.script.length > 5000) return null;
+  if (!Array.isArray(obj.scenes) || obj.scenes.length < 1 || obj.scenes.length > 5) return null;
+  const scenes = [];
+  for (const s of obj.scenes) {
+    if (!s || typeof s !== "object") return null;
+    if (s.kind !== "speaker" && s.kind !== "image_card") return null;
+    if (typeof s.headline !== "string" || !s.headline.trim() || s.headline.length > 200) return null;
+    const scene = { kind: s.kind, headline: s.headline.trim() };
+    if (typeof s.subhead === "string" && s.subhead.trim()) scene.subhead = s.subhead.trim().slice(0, 200);
+    if (s.kind === "image_card") {
+      if (typeof s.imageQuery !== "string" || !s.imageQuery.trim()) return null;
+      scene.imageQuery = s.imageQuery.trim().slice(0, 80);
+    }
+    scenes.push(scene);
+  }
+  return { script: obj.script.trim(), scenes };
+}
+
+// Ask Gemini 2.5 Flash to plan the video from the prompt. Returns a
+// validated plan or null on ANY failure (no key, network, non-200, bad
+// JSON, bad shape) — the caller falls back to --simple. Never throws,
+// never logs the key.
+async function planWithGemini(prompt, durationSec) {
+  const key = geminiKey();
+  if (!key) return null;
+  const instruction = [
+    "You plan short vertical videos (9:16). Return STRICT JSON only, no markdown, no explanation.",
+    "Shape: { \"script\": \"full caption text, plain sentences\", \"scenes\": [ { \"kind\": \"speaker\" | \"image_card\", \"headline\": \"short line, max 8 words\", \"subhead\": \"optional short line\", \"imageQuery\": \"2-5 word photo search, only for image_card\" } ] }",
+    `The video is ${durationSec.toFixed(1)} seconds long; plan 1-5 scenes that split the time evenly.`,
+    "Use 1-3 image_card scenes when a photo would help the message; the rest speaker. imageQuery must describe a real photo (e.g. \"parent reading to child\").",
+    "The script is what the video says, word for word — write it in the user's voice, matching their prompt. Headlines are the on-screen lines, short and punchy.",
+    "A reference video/URL, if any, is style reference only — do not extract style, colours or fonts from it.",
+    `User prompt: ${prompt}`,
+  ].join("\n");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60000);
+  try {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        generationConfig: { responseMimeType: "application/json", temperature: 0.7 },
+        contents: [{ role: "user", parts: [{ text: instruction }] }],
+      }),
+      signal: ctrl.signal,
+    });
+    if (!r.ok) { console.warn(`[planner] Gemini HTTP ${r.status} — falling back to simple plan`); return null; }
+    const data = await r.json();
+    const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+    if (!text.trim()) { console.warn("[planner] Gemini returned empty text — falling back to simple plan"); return null; }
+    let parsed;
+    try { parsed = JSON.parse(text); } catch {
+      console.warn("[planner] Gemini returned non-JSON — falling back to simple plan"); return null;
+    }
+    const plan = validatePlan(parsed);
+    if (!plan) { console.warn("[planner] Gemini plan failed validation — falling back to simple plan"); return null; }
+    return plan;
+  } catch (e) {
+    console.warn(`[planner] Gemini call failed (${e.name === "AbortError" ? "timeout" : String(e.message).split("\n")[0]}) — falling back to simple plan`);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Openverse (Creative Commons, no key needed): first usable direct image
+// for a query, downloaded to destBase + extension (.jpg/.png by magic
+// bytes). Returns { file, source } or null. JPEG preferred, PNG accepted;
+// magic bytes + size (>5 KB) are checked. Pexels (no attribution needed)
+// is the later swap and needs a Pexels API key — not built here.
+async function fetchSceneImage(query, destBase) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 30000);
+  try {
+    const r = await fetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=3&license_type=commercial`, {
+      headers: { "user-agent": "ReelStudio-Phase0/1.0 (local dev tool)" },
+      signal: ctrl.signal,
+    });
+    if (!r.ok) return null;
+    const data = await r.json();
+    for (const item of data.results || []) {
+      const url = item?.url;
+      if (typeof url !== "string" || !/^https?:\/\//.test(url)) continue;
+      try {
+        const ir = await fetch(url, {
+          headers: { "user-agent": "ReelStudio-Phase0/1.0 (local dev tool)" },
+          signal: ctrl.signal,
+        });
+        if (!ir.ok) continue;
+        const buf = Buffer.from(await ir.arrayBuffer());
+        if (buf.length < 5 * 1024) continue;
+        const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+        const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+        if (!isJpeg && !isPng) continue;
+        const dest = `${destBase}${isJpeg ? ".jpg" : ".png"}`;
+        writeFileSync(dest, buf);
+        return { file: basename(dest), source: { url: item.foreign_landing_url || url, creator: item.creator || null, license: item.license || null } };
+      } catch { continue; }
+    }
+    return null;
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
 for (const d of [OUT_DIR, UPLOADS_DIR]) mkdirSync(d, { recursive: true });
 
 const MIME = {
@@ -215,8 +346,10 @@ async function startRenderJob(timelineId, style) {
     return job;
   }
   job.status = "running";
-  pushLog(`[render] npx remotion render GithubListingsReel out/${timelineId}.mp4 --props=out/${timelineId}-props.json`);
-  const child = spawn("npx", ["remotion", "render", "GithubListingsReel", `out/${timelineId}.mp4`, `--props=${propsPath}`], { cwd: PHASE0, env: process.env });
+  // --pixel-format=yuv420p: the VPS render came out yuvj420p (full range)
+  // and failed QA 6/7 — force limited-range yuv420p, the standard range.
+  pushLog(`[render] npx remotion render GithubListingsReel out/${timelineId}.mp4 --props=out/${timelineId}-props.json --pixel-format=yuv420p`);
+  const child = spawn("npx", ["remotion", "render", "GithubListingsReel", `out/${timelineId}.mp4`, `--props=${propsPath}`, "--pixel-format=yuv420p"], { cwd: PHASE0, env: process.env });
   child.stdout.on("data", (d) => pushLog(d.toString("utf8")));
   child.stderr.on("data", (d) => pushLog(d.toString("utf8")));
   child.on("error", (e) => {
@@ -397,36 +530,81 @@ const server = http.createServer(async (req, res) => {
         }
       }
       // The new UI sends no elements: the build script gets an empty
-      // elements object and the prompt as the script, with --simple.
+      // elements object and the prompt as the script.
       const elementsPath = join(UPLOADS_DIR, `${id}-elements.json`);
       const scriptPath = join(UPLOADS_DIR, `${id}-script.txt`);
       writeFileSync(elementsPath, "{}\n");
       writeFileSync(scriptPath, prompt);
-      const result = await runNode([
+      // Slice 1 — Gemini planner (best effort, never fails the build):
+      // plan the scenes + script from the prompt, then fetch a real
+      // stock photo per image_card scene. Any failure → --simple path.
+      let planner = "fallback";
+      let plan = null;
+      let images = [];
+      try {
+        const probe = await runCmd("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", videoPath]);
+        const durationSec = probe.code === 0 ? parseFloat(JSON.parse(probe.stdout).format?.duration || 0) : 0;
+        if (durationSec > 0) plan = await planWithGemini(prompt, durationSec);
+      } catch (e) {
+        console.warn(`[planner] duration probe failed (${e.message}) — falling back to simple plan`);
+      }
+      const buildArgs = [
         "scripts/build-timeline.mjs",
         "--video", videoPath,
         "--elements", elementsPath,
         "--style", style,
         "--script", scriptPath,
-        "--simple",
-        "--out", outPath,
-      ]);
+      ];
+      if (plan) {
+        // Fetch photos for image_card scenes; a scene whose photo fails
+        // downgrades to speaker (headline kept) — never fails the build.
+        let imgN = 0;
+        for (let si = 0; si < plan.scenes.length; si++) {
+          const scene = plan.scenes[si];
+          if (scene.kind !== "image_card") continue;
+          imgN += 1;
+          const query = scene.imageQuery;
+          const got = await fetchSceneImage(query, join(REMOTION_PUBLIC, `image-${id}-${imgN}`));
+          if (got) {
+            scene.imageSrc = got.file;
+            images.push({ scene: si + 1, query, status: "ok", file: got.file, source: got.source });
+          } else {
+            scene.kind = "speaker";
+            delete scene.imageQuery;
+            images.push({ scene: si + 1, query, status: "downgraded", file: null, source: null });
+          }
+        }
+        const planPath = join(UPLOADS_DIR, `${id}-plan.json`);
+        writeFileSync(planPath, JSON.stringify(plan, null, 2));
+        writeFileSync(scriptPath, plan.script);
+        buildArgs.push("--plan", planPath);
+        planner = "gemini";
+      } else {
+        buildArgs.push("--simple");
+      }
+      buildArgs.push("--out", outPath);
+      const result = await runNode(buildArgs);
       if (result.code !== 0 || !existsSync(outPath)) {
         return sendJson(res, 500, { error: "build-timeline failed", log: (result.stdout + result.stderr).slice(-4000) });
       }
       const timeline = JSON.parse(readFileSync(outPath, "utf8"));
       let meta = null;
       try { meta = JSON.parse(readFileSync(`${outPath}.meta.json`, "utf8")); } catch { /* meta is best effort */ }
-      // Persist prompt + reference + audioFile + assets on the timeline
-      // itself, so the props file built at render time carries them too.
+      // Persist prompt + reference + audioFile + assets + planner + plan +
+      // images on the timeline itself, so the props file built at render
+      // time carries them too.
       timeline.prompt = prompt;
       if (reference) timeline.reference = reference;
       if (audioFile) timeline.audioFile = audioFile;
       timeline.assets = savedAssets.map(({ name, kind, size, used }) => ({ name, kind, size, used }));
+      timeline.planner = planner;
+      if (plan) timeline.plan = plan;
+      if (images.length) timeline.images = images;
       writeFileSync(outPath, JSON.stringify(timeline, null, 2));
       return sendJson(res, 200, {
         id, timeline, meta, prompt, reference, audioFile,
         assets: timeline.assets,
+        planner, plan, images,
         timelineUrl: `/out/${id}.timeline.json`,
         log: (result.stdout + result.stderr).slice(-2000),
       });

@@ -9,6 +9,12 @@
 // one "speaker" scene, duration split evenly. Used by the new simple UI;
 // the CLI and the old examples still use the fixed path.
 //
+// --plan <json>: scenes come from a Gemini plan (Slice 1) —
+// { script, scenes: [{ kind: speaker|image_card, headline, subhead?,
+//   imageQuery?, imageSrc? }] }. Captions come from plan.script; frames
+// split evenly. The server passes --plan when the planner succeeded,
+// --simple otherwise; an invalid plan file exits non-zero.
+//
 // Transcription — HONESTY RULE:
 //   * If faster-whisper is installed, it is used and word timestamps are real.
 //   * Otherwise the --script text (or the elements hook text) is spread
@@ -86,6 +92,26 @@ function buildSimpleScenes(scriptText, durationFrames) {
   return scenes;
 }
 
+// --plan: scenes from a Gemini plan. 1–5 scenes, speaker or image_card,
+// each with a headline; image_card may carry imageSrc (a file in
+// Remotion's public/, set by the server after downloading the photo).
+// Frames split evenly; title = first scene's headline.
+function buildPlanScenes(plan, durationFrames) {
+  const n = plan.scenes.length;
+  const scenes = plan.scenes.map((s, i) => ({
+    id: `s${i + 1}-plan`,
+    beat: "custom",
+    kind: s.kind,
+    startFrame: Math.round((i * durationFrames) / n),
+    endFrame: Math.round(((i + 1) * durationFrames) / n),
+    props: { headline: s.headline, subhead: s.subhead || "", ...(s.imageSrc ? { imageSrc: s.imageSrc } : {}) },
+    audio: { source: "camera", tempo: 1 },
+    sfx: [{ kind: "pop", frame: Math.round((i * durationFrames) / n) }],
+  }));
+  scenes[scenes.length - 1].endFrame = durationFrames; // exact end
+  return scenes;
+}
+
 // faster-whisper / whisper write one .json per input; scan tmp dir for a
 // .json containing segments[].words[] and flatten the words.
 function parseWhisperDir(dir) {
@@ -121,6 +147,7 @@ function main() {
   const elementsPath = arg("--elements", true);
   const style = arg("--style", true);
   const scriptPath = arg("--script");
+  const planPath = arg("--plan");
   const out = arg("--out", true);
   if (!existsSync(video)) { console.error(`Video not found: ${video}`); process.exit(2); }
   if (!existsSync(elementsPath)) { console.error(`Elements not found: ${elementsPath}`); process.exit(2); }
@@ -137,6 +164,29 @@ function main() {
   const presetPath = PRESETS[style] || resolve(style);
   if (!existsSync(presetPath)) { console.error(`Style preset not found: ${style} (looked at ${presetPath})`); process.exit(2); }
   const styleDNA = JSON.parse(readFileSync(presetPath, "utf8"));
+
+  // --plan: validate the Gemini plan strictly; a bad plan is a hard error
+  // here (the server falls back to --simple before ever calling this).
+  let plan = null;
+  if (planPath) {
+    if (!existsSync(planPath)) { console.error(`Plan not found: ${planPath}`); process.exit(2); }
+    try { plan = JSON.parse(readFileSync(planPath, "utf8")); } catch (e) {
+      console.error(`Invalid plan JSON: ${planPath}: ${e.message}`); process.exit(2);
+    }
+    const ok = plan && typeof plan === "object"
+      && typeof plan.script === "string" && plan.script.trim()
+      && Array.isArray(plan.scenes) && plan.scenes.length >= 1 && plan.scenes.length <= 5
+      && plan.scenes.every((s) => s && typeof s === "object"
+        && (s.kind === "speaker" || s.kind === "image_card")
+        && typeof s.headline === "string" && s.headline.trim() && s.headline.length <= 200
+        && (s.subhead === undefined || typeof s.subhead === "string")
+        && (s.kind !== "image_card" || typeof s.imageQuery === "string")
+        && (s.imageSrc === undefined || typeof s.imageSrc === "string"));
+    if (!ok) {
+      console.error(`Invalid plan shape in ${planPath}: need { script (non-empty), scenes[1..5] of { kind: speaker|image_card, headline (non-empty), subhead?, imageQuery? (image_card), imageSrc? } }`);
+      process.exit(2);
+    }
+  }
 
   // Timeline length: use up to 27s of the raw video, beats scaled to fit.
   const targetSec = Math.min(videoDuration, 27);
@@ -169,11 +219,14 @@ function main() {
     const rawScript = scriptPath && existsSync(scriptPath)
       ? readFileSync(scriptPath, "utf8")
       : "";
-    // An empty script file (e.g. an empty upload) falls back to hook text —
+    // --plan mode: captions come from the plan's script. Otherwise an
+    // empty script file (e.g. an empty upload) falls back to hook text —
     // an empty script must not produce zero captions.
-    const scriptText = rawScript.trim()
-      ? rawScript
-      : [elements.hook?.headline, elements.hook?.subhead].filter(Boolean).join(" ");
+    const scriptText = plan
+      ? plan.script
+      : rawScript.trim()
+        ? rawScript
+        : [elements.hook?.headline, elements.hook?.subhead].filter(Boolean).join(" ");
     const words = scriptText.split(/\s+/).filter(Boolean);
     const per = durationFrames / Math.max(1, words.length);
     captions = words.map((word, i) => ({
@@ -200,6 +253,7 @@ function main() {
   // simple scenes' headlines and of the estimated captions.
   const simpleScriptText = scriptPath && existsSync(scriptPath) ? readFileSync(scriptPath, "utf8") : "";
   const simpleScenes = simple ? buildSimpleScenes(simpleScriptText, durationFrames) : null;
+  const planScenes = plan ? buildPlanScenes(plan, durationFrames) : null;
   const fixedScenes = [
       { id: "s1-hook", beat: "hook", kind: "speaker", startFrame: f0, endFrame: f1, props: { headline: hook.headline || "", subhead: hook.subhead || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "whoosh", frame: f0 }] },
       { id: "s2-product", beat: "product", kind: "browser_product_card", startFrame: f1, endFrame: f2, props: { url: product.url || "", title: product.title || "", statPills: product.statPills || [], ctaLabel: product.ctaLabel || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "pop", frame: f1 }] },
@@ -212,15 +266,17 @@ function main() {
   const timeline = {
     version: 1,
     id: `reel-${basename(video).replace(/\.[^.]+$/, "").replace(/[^a-z0-9-]/gi, "-").toLowerCase()}-${Date.now()}`,
-    title: simple
-      ? (String(simpleScriptText).split("\n").map((l) => l.trim()).find(Boolean) || "Untitled reel")
-      : (product.title || hook.headline || "Untitled reel"),
+    title: plan
+      ? (plan.scenes[0].headline || "Untitled reel")
+      : simple
+        ? (String(simpleScriptText).split("\n").map((l) => l.trim()).find(Boolean) || "Untitled reel")
+        : (product.title || hook.headline || "Untitled reel"),
     fps,
     width: 1080,
     height: 1920,
     styleDNAId: styleDNA.name,
     durationFrames,
-    scenes: simple ? simpleScenes : fixedScenes,
+    scenes: plan ? planScenes : simple ? simpleScenes : fixedScenes,
     captions,
     exports: [{ aspect: "9:16", width: 1080, height: 1920, codec: "h264", pixelFormat: "yuv420p" }],
   };
@@ -228,6 +284,7 @@ function main() {
   writeFileSync(out, JSON.stringify(timeline, null, 2) + "\n");
   const meta = {
     generatedAt: new Date().toISOString(),
+    planner: plan ? "gemini" : simple ? "simple" : "fixed",
     video: { path: resolve(video), durationSec: videoDuration, sourceFps, width: vStream.width, height: vStream.height, hasAudio: Boolean(aStream) },
     stylePreset: styleDNA.name,
     transcriptionSource,

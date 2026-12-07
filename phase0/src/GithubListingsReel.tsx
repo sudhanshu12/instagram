@@ -8,7 +8,7 @@
 // and voice patches. Do not mistake silence for voice.
 
 import React from "react";
-import { AbsoluteFill, Audio, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Audio, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import type { ReelInputProps, Scene, StyleDNA } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -98,6 +98,47 @@ function SceneCard({ scene, dna }: { scene: Scene; dna: StyleDNA }) {
           {p.subhead && <p style={{ color: dna.palette.mutedText, fontSize: 32 }}>{p.subhead}</p>}
         </div>
       );
+    case "image_card": {
+      // Full-bleed photo + headline. Defensive: no imageSrc → speaker card.
+      if (!p.imageSrc) {
+        return (
+          <div style={{ ...card, textAlign: "center" }}>
+            <h1 style={{ fontFamily: dna.typography.headlineFont, fontSize: 64 }}>{p.headline}</h1>
+            {p.subhead && <p style={{ color: dna.palette.mutedText, fontSize: 32 }}>{p.subhead}</p>}
+          </div>
+        );
+      }
+      return (
+        <div
+          style={{
+            position: "relative",
+            width: "100%",
+            height: "100%",
+            borderRadius: dna.speakerFraming.borderRadius,
+            overflow: "hidden",
+            transform: `scale(${interpolate(enter, [0, 1], [0.96, 1])})`,
+            opacity: enter,
+          }}
+        >
+          <Img src={staticFile(p.imageSrc)} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              // Dark at the top (behind the headline) and at the very
+              // bottom (behind the word captions); clear in the middle
+              // so the photo shows. Headline sits at the TOP on purpose:
+              // captions live at the bottom and would collide with it.
+              background: "linear-gradient(180deg, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.10) 35%, rgba(0,0,0,0.10) 70%, rgba(0,0,0,0.55) 100%)",
+            }}
+          />
+          <div style={{ position: "absolute", left: 0, right: 0, top: 0, padding: 40, textAlign: "center" }}>
+            <h1 style={{ fontFamily: dna.typography.headlineFont, fontSize: 64, color: "#FFFFFF", textShadow: "0 2px 24px rgba(0,0,0,0.6)", margin: 0 }}>{p.headline}</h1>
+            {p.subhead && <p style={{ color: "rgba(255,255,255,0.85)", fontSize: 32, textShadow: "0 2px 16px rgba(0,0,0,0.6)", margin: "12px 0 0" }}>{p.subhead}</p>}
+          </div>
+        </div>
+      );
+    }
     case "browser_product_card":
       return (
         <div style={card}>

@@ -80,10 +80,11 @@ zone for a raw video, a voiceover audio file, or an image (several
 allowed); each file shows as a card with a preview, name, size and a
 Remove button. Generate stays disabled until there is a video or an
 image. (2) Style reference — upload a reference video or paste a
-video URL (file wins if both; a URL is stored only, never downloaded),
-or pick one of the 3 preset chips. Style extraction from a reference
-is Phase 2: today the reference is saved with the job and the render
-uses the preset. (3) Prompt — free text, required; the video's words
+video URL (file wins if both; a URL is stored only, never downloaded).
+Style extraction from a reference is Phase 2: today the reference is
+saved with the job and the render uses the default style (Obsidian) —
+there is no preset picker on the page; the reference video or URL is
+enough for reference. (3) Prompt — free text, required; the video's words
 (captions) come from it. Then the big Generate button builds the
 timeline and renders, with a live log; the finished video plays on
 the page with a Download button and a one-line quality check.
@@ -102,6 +103,20 @@ prompt (`--simple` in build-timeline.mjs): up to 5 prompt
 lines/sentences, each one speaker scene, duration split evenly.
 Captions are estimates from the prompt when faster-whisper is
 absent, labelled as such.
+
+AI planner (Slice 1): when a Gemini key is set (`GEMINI_API_KEY`
+env var or `phase0/.env` — gitignored, never logged or returned),
+Generate asks Gemini 2.5 Flash to plan the video from the prompt
+(scenes, script, photo searches) and the build uses `--plan` instead
+of `--simple`. For each planned `image_card` scene a real stock photo
+is fetched from Openverse (Creative Commons, no key; Pexels is the
+later swap and needs a Pexels API key) and saved to
+`public/image-<id>-<n>.jpg`; a photo that fails to download
+downgrades that scene to a plain headline card. The page says
+"Planned by AI" or "AI unavailable — used the simple plan". Any
+planner or image failure falls back silently — the build never fails
+because of the AI. Renders force `--pixel-format=yuv420p` (the VPS
+render came out `yuvj420p` and failed QA 6/7 on that one check).
 
 APIs (all local): `GET /api/health`, `GET /api/presets`,
 `POST /api/build` (multipart: `assets` files (video/audio/image, several)
