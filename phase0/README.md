@@ -75,11 +75,17 @@ node interface/server.mjs   # or: npm run interface
 # open http://localhost:3001
 ```
 
-Six steps in the page: (1) upload raw video (drag/drop, shows
-name/size/duration), (2) elements form — pre-filled with the
-free-listings example, stat pills / checklist rows add/remove,
-(3) style picker — 3 preset cards with swatches + font names, click
-to select, DNA tokens shown, (4) Build timeline — beats list, frame
+Three input boxes, then Build / Render / Result: (1) raw video upload
+(drag/drop, shows name/size/duration) + elements form, optional and
+collapsed by default — pre-filled with the free-listings example,
+stat pills / checklist rows add/remove, (2) style reference — upload
+a reference video or paste a video URL (file wins if both; a URL is
+stored only, never downloaded), or pick one of the 3 preset cards
+with swatches + font names, DNA tokens shown, (3) prompt box — free
+text, saved with the timeline. Style extraction from a reference is
+Phase 2: today the reference is saved with the job and the render
+uses the preset. The prompt is notes for now; the revision chat that
+acts on it is Phase 3. Then (4) Build timeline — beats list, frame
 ranges, caption count, and the estimated-transcript warning when
 faster-whisper is absent, (5) Render — live log tail while the
 background job runs, (6) Result — QA PASS/FAIL table + Download MP4.

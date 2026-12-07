@@ -9,73 +9,96 @@
 <body>
 <header>
   <h1>Reel SaaS — Phase 0</h1>
-  <p>Raw video + elements + preset style → timeline → Remotion render → QA. Single user, local only.</p>
+  <p>3 boxes → timeline → Remotion render → QA. Single user, local only.</p>
   <span class="local">LOCAL ONLY · no auth · no billing · no cloud · audio is a silent placeholder in Phase 0</span>
 </header>
 <main>
-  <section class="step" id="step1">
-    <h2><span class="n">1</span>Upload raw video</h2>
-    <p class="hint">MP4 / MOV, talking-head or screen recording. The file stays on this machine (phase0/uploads/).</p>
-    <div class="drop" id="drop">Drop a video here, or click to choose<input type="file" id="videoInput" accept="video/*"></div>
-    <div id="videoMeta"></div>
-    <video id="videoPreview" controls muted playsinline></video>
-  </section>
-
-  <section class="step" id="step2">
-    <h2><span class="n">2</span>Elements to show</h2>
-    <p class="hint">Pre-filled with the free-listings example. Edit anything — no invented prices, reviews or testimonials.</p>
-    <div class="row">
-      <div><label>Hook headline</label><input type="text" id="hookHeadline" value="Stop paying to launch."></div>
-      <div><label>Hook subhead</label><input type="text" id="hookSubhead" value="237 free sites. One prompt."></div>
-    </div>
-    <div class="row">
-      <div><label>Product title</label><input type="text" id="productTitle" value="Free Listings for SaaS"></div>
-      <div><label>Product URL</label><input type="text" id="productUrl" value="github.com/sudhanshu12/free-listings-for-saas"></div>
-      <div><label>Product CTA label</label><input type="text" id="productCta" value="github.com/sudhanshu12/free-listings-for-saas"></div>
-    </div>
-    <label>Stat pills (value + label)</label>
-    <div id="statPills"></div>
-    <button type="button" class="secondary" id="addPill">+ Add stat pill</button>
-    <label>Terminal prompt</label>
-    <input type="text" id="terminalPrompt" value="paste PROMPT.md → agent submits one site at a time">
-    <label>Terminal log lines (one per line)</label>
-    <textarea id="terminalLogs">✓ Uneed — submitted
+  <div class="boxes">
+    <!-- Box 1: raw video + elements (optional) -->
+    <section class="box" id="box1">
+      <h2><span class="n">1</span>Raw video + elements</h2>
+      <p class="hint">MP4 / MOV, talking-head or screen recording. The file stays on this machine (phase0/uploads/).</p>
+      <div class="drop" id="drop">Drop a video here, or click to choose<input type="file" id="videoInput" accept="video/*"></div>
+      <div id="videoMeta"></div>
+      <video id="videoPreview" controls muted playsinline></video>
+      <details id="elementsDetails">
+        <summary>Elements to show <span class="muted">(optional — pre-filled example)</span></summary>
+        <p class="hint">Edit anything — no invented prices, reviews or testimonials. Leave it closed to use the example as-is.</p>
+        <div class="row">
+          <div><label>Hook headline</label><input type="text" id="hookHeadline" value="Stop paying to launch."></div>
+          <div><label>Hook subhead</label><input type="text" id="hookSubhead" value="237 free sites. One prompt."></div>
+        </div>
+        <div class="row">
+          <div><label>Product title</label><input type="text" id="productTitle" value="Free Listings for SaaS"></div>
+          <div><label>Product URL</label><input type="text" id="productUrl" value="github.com/sudhanshu12/free-listings-for-saas"></div>
+          <div><label>Product CTA label</label><input type="text" id="productCta" value="github.com/sudhanshu12/free-listings-for-saas"></div>
+        </div>
+        <label>Stat pills (value + label)</label>
+        <div id="statPills"></div>
+        <button type="button" class="secondary" id="addPill">+ Add stat pill</button>
+        <label>Terminal prompt</label>
+        <input type="text" id="terminalPrompt" value="paste PROMPT.md → agent submits one site at a time">
+        <label>Terminal log lines (one per line)</label>
+        <textarea id="terminalLogs">✓ Uneed — submitted
 ✓ Launching Next — submitted
 ✓ TinyLaunch — submitted</textarea>
-    <div class="row">
-      <div><label>Checklist title</label><input type="text" id="checklistTitle" value="237 confirmed-free"></div>
-      <div><label>Checklist progress %</label><input type="number" id="checklistPct" value="100" min="0" max="100"></div>
-    </div>
-    <label>Checklist rows (label + count)</label>
-    <div id="checklistRows"></div>
-    <button type="button" class="secondary" id="addCheckRow">+ Add checklist row</button>
-    <div class="row">
-      <div><label>Showcase title</label><input type="text" id="showcaseTitle" value="The whole list, verified"></div>
-      <div><label>Showcase tags (comma separated)</label><input type="text" id="showcaseTags" value="no card, no captcha run, agent pauses for codes"></div>
-    </div>
-    <label>Showcase stats (label + value)</label>
-    <div id="showcaseStats"></div>
-    <button type="button" class="secondary" id="addShowStat">+ Add showcase stat</button>
-    <div class="row">
-      <div><label>CTA keyword</label><input type="text" id="ctaKeyword" value="LISTINGS"></div>
-      <div><label>CTA handle</label><input type="text" id="ctaHandle" value="@typingtestexpert"></div>
-    </div>
-    <label>CTA prompt</label><input type="text" id="ctaPrompt" value="I'll DM you the repo and the paste-ready prompt.">
-    <label>CTA DM text</label><input type="text" id="ctaDm" value="Here's the repo + prompt — free.">
-    <label>Script (used for captions when faster-whisper is absent — those captions are estimates, labelled as such)</label>
-    <textarea id="scriptText">Stop paying to launch. 237 free sites, one prompt. Paste it, the agent submits them all.</textarea>
-  </section>
+        <div class="row">
+          <div><label>Checklist title</label><input type="text" id="checklistTitle" value="237 confirmed-free"></div>
+          <div><label>Checklist progress %</label><input type="number" id="checklistPct" value="100" min="0" max="100"></div>
+        </div>
+        <label>Checklist rows (label + count)</label>
+        <div id="checklistRows"></div>
+        <button type="button" class="secondary" id="addCheckRow">+ Add checklist row</button>
+        <div class="row">
+          <div><label>Showcase title</label><input type="text" id="showcaseTitle" value="The whole list, verified"></div>
+          <div><label>Showcase tags (comma separated)</label><input type="text" id="showcaseTags" value="no card, no captcha run, agent pauses for codes"></div>
+        </div>
+        <label>Showcase stats (label + value)</label>
+        <div id="showcaseStats"></div>
+        <button type="button" class="secondary" id="addShowStat">+ Add showcase stat</button>
+        <div class="row">
+          <div><label>CTA keyword</label><input type="text" id="ctaKeyword" value="LISTINGS"></div>
+          <div><label>CTA handle</label><input type="text" id="ctaHandle" value="@typingtestexpert"></div>
+        </div>
+        <label>CTA prompt</label><input type="text" id="ctaPrompt" value="I'll DM you the repo and the paste-ready prompt.">
+        <label>CTA DM text</label><input type="text" id="ctaDm" value="Here's the repo + prompt — free.">
+        <label>Script (used for captions when faster-whisper is absent — those captions are estimates, labelled as such)</label>
+        <textarea id="scriptText">Stop paying to launch. 237 free sites, one prompt. Paste it, the agent submits them all.</textarea>
+      </details>
+    </section>
 
-  <section class="step" id="step3">
-    <h2><span class="n">3</span>Pick a style</h2>
-    <p class="hint">Preset only in Phase 0 — no reference-video extraction yet. Click a card to select it.</p>
-    <div class="preset-grid" id="presetGrid"><p class="muted">Loading presets…</p></div>
-    <div id="dnaTokens"></div>
-  </section>
+    <!-- Box 2: style reference -->
+    <section class="box" id="box2">
+      <h2><span class="n">2</span>Style reference</h2>
+      <p class="hint">Upload a reference video, or paste a video URL. One or the other — uploading a file replaces a pasted URL.</p>
+      <div class="drop" id="refDrop">Drop a reference video here, or click to choose<input type="file" id="refInput" accept="video/*"></div>
+      <div id="refMeta"></div>
+      <video id="refPreview" controls muted playsinline></video>
+      <div class="or">— or —</div>
+      <label>Video URL</label>
+      <input type="text" id="refUrl" placeholder="https://… (YouTube, Instagram, direct MP4 link…)">
+      <p class="hint">The URL is saved with the job — it is <b>not</b> downloaded. Upload the MP4 if you want the file on the server.</p>
+      <label>Or pick a preset style</label>
+      <div class="preset-grid" id="presetGrid"><p class="muted">Loading presets…</p></div>
+      <details>
+        <summary>Selected StyleDNA tokens</summary>
+        <div id="dnaTokens"></div>
+      </details>
+      <p class="hint">Style extraction from a reference is Phase 2 — today your reference is saved with the job, and the render uses the preset you pick above.</p>
+    </section>
+
+    <!-- Box 3: prompt -->
+    <section class="box" id="box3">
+      <h2><span class="n">3</span>Prompt</h2>
+      <p class="hint">Explain what you want, in your own words. Tone, pacing, what to emphasise, what to cut — anything.</p>
+      <textarea id="promptText" placeholder="e.g. Keep it fast and punchy. Open on the hook, spend most of the time on the workflow, and end with the CTA. Don't show the terminal for more than a few seconds."></textarea>
+      <p class="hint">Saved with the timeline and shown in the build summary. The render uses it as notes for now — the revision chat that acts on it is Phase 3.</p>
+    </section>
+  </div>
 
   <section class="step" id="step4">
     <h2><span class="n">4</span>Build timeline</h2>
-    <p class="hint">Runs <code>scripts/build-timeline.mjs</code> on the server. Needs a video uploaded in step 1.</p>
+    <p class="hint">Runs <code>scripts/build-timeline.mjs</code> on the server. Needs a video uploaded in box 1.</p>
     <button type="button" id="buildBtn">Build timeline</button>
     <div id="buildOut"></div>
   </section>

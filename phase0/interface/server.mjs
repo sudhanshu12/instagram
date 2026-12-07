@@ -302,6 +302,30 @@ const server = http.createServer(async (req, res) => {
       writeFileSync(videoPath, video.data);
       writeFileSync(elementsPath, JSON.stringify(elements, null, 2));
       writeFileSync(scriptPath, script);
+      // Box 3 prompt: free text, saved with the timeline (notes for now;
+      // the revision chat that acts on it is Phase 3).
+      const prompt = String(fields.get("prompt") || "").trim().slice(0, 5000);
+      // Box 2 style reference: an uploaded video file wins over a pasted URL.
+      // A URL is only ever stored — never downloaded (ToS risk, see SAAS-SPEC).
+      let reference = null;
+      const refFile = files.get("reference");
+      if (refFile && refFile.data.length) {
+        const ext = extname(refFile.filename || "").toLowerCase();
+        if (![".mp4", ".mov", ".webm", ".mkv"].includes(ext)) {
+          return sendJson(res, 400, { error: `Reference must be a video file (.mp4/.mov/.webm/.mkv), got: ${refFile.filename}` });
+        }
+        const refPath = join(UPLOADS_DIR, `${id}-reference-${safeName(refFile.filename)}`);
+        writeFileSync(refPath, refFile.data);
+        reference = { type: "file", filename: refFile.filename, savedAs: basename(refPath) };
+      } else {
+        const refUrl = String(fields.get("referenceUrl") || "").trim();
+        if (refUrl) {
+          if (!/^https?:\/\/\S{1,2000}$/.test(refUrl)) {
+            return sendJson(res, 400, { error: `Reference URL must start with http:// or https://` });
+          }
+          reference = { type: "url", url: refUrl };
+        }
+      }
       const result = await runNode([
         "scripts/build-timeline.mjs",
         "--video", videoPath,
@@ -316,8 +340,13 @@ const server = http.createServer(async (req, res) => {
       const timeline = JSON.parse(readFileSync(outPath, "utf8"));
       let meta = null;
       try { meta = JSON.parse(readFileSync(`${outPath}.meta.json`, "utf8")); } catch { /* meta is best effort */ }
+      // Persist prompt + reference on the timeline itself, so the props file
+      // built at render time carries them too.
+      if (prompt) timeline.prompt = prompt;
+      if (reference) timeline.reference = reference;
+      if (prompt || reference) writeFileSync(outPath, JSON.stringify(timeline, null, 2));
       return sendJson(res, 200, {
-        id, timeline, meta,
+        id, timeline, meta, prompt: prompt || null, reference,
         timelineUrl: `/out/${id}.timeline.json`,
         log: (result.stdout + result.stderr).slice(-2000),
       });

@@ -5,7 +5,21 @@ header { padding:28px 24px 8px; max-width:960px; margin:0 auto; }
 header h1 { margin:0 0 4px; font-size:28px; }
 header p { margin:0; color:var(--muted); }
 header .local { display:inline-block; margin-top:10px; font-size:12px; padding:3px 10px; border:1px solid var(--border); border-radius:999px; color:var(--muted); }
-main { max-width:960px; margin:0 auto; padding:16px 24px 64px; }
+main { max-width:1200px; margin:0 auto; padding:16px 24px 64px; }
+.boxes { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; align-items:start; }
+@media (max-width: 900px) { .boxes { grid-template-columns:1fr; } }
+section.box { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:20px; }
+section.box h2 { margin:0 0 4px; font-size:18px; }
+section.box h2 .n { display:inline-block; width:26px; height:26px; line-height:26px; text-align:center; border-radius:50%; background:var(--accent); color:#fff; font-size:14px; margin-right:8px; }
+section.box p.hint { margin:0 0 14px; color:var(--muted); font-size:14px; }
+.or { text-align:center; color:var(--muted); font-size:13px; margin:14px 0 0; }
+#refMeta { font-size:14px; color:var(--muted); margin-top:8px; }
+#refPreview { max-width:220px; margin-top:10px; border-radius:8px; display:none; }
+#promptText { min-height:220px; }
+section.box details { margin-top:14px; }
+section.box details summary { cursor:pointer; font-size:14px; font-weight:600; color:var(--text); }
+section.box details summary .muted { font-weight:400; }
+#dnaTokens label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
 section.step { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:20px; margin:16px 0; }
 section.step h2 { margin:0 0 4px; font-size:18px; }
 section.step h2 .n { display:inline-block; width:26px; height:26px; line-height:26px; text-align:center; border-radius:50%; background:var(--accent); color:#fff; font-size:14px; margin-right:8px; }

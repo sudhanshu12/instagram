@@ -1,6 +1,6 @@
 // phase0/interface/public/app.js — vanilla JS, no build step.
 const $ = (id) => document.getElementById(id);
-const state = { videoFile: null, presets: [], style: "obsidian", timelineId: null, timeline: null, jobId: null, pollTimer: null };
+const state = { videoFile: null, referenceFile: null, presets: [], style: "obsidian", timelineId: null, timeline: null, jobId: null, pollTimer: null };
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
@@ -61,6 +61,29 @@ $("videoInput").onchange = (e) => setVideo(e.target.files[0]);
 ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", (e) => setVideo(e.dataTransfer.files[0]));
 
+// --- Box 2: reference video / URL (one or the other) -----------------------
+function setReference(file) {
+  if (!file) return;
+  state.referenceFile = file;
+  $("refUrl").value = "";
+  const url = URL.createObjectURL(file);
+  const vid = $("refPreview");
+  vid.src = url; vid.style.display = "block";
+  vid.onloadedmetadata = () => {
+    $("refMeta").textContent = `${file.name} — ${(file.size / 1024 / 1024).toFixed(2)} MB — ${vid.duration.toFixed(1)}s — ${vid.videoWidth}×${vid.videoHeight}`;
+  };
+}
+const refDrop = $("refDrop");
+refDrop.onclick = () => $("refInput").click();
+$("refInput").onchange = (e) => setReference(e.target.files[0]);
+["dragover", "dragenter"].forEach((ev) => refDrop.addEventListener(ev, (e) => { e.preventDefault(); refDrop.classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) => refDrop.addEventListener(ev, (e) => { e.preventDefault(); refDrop.classList.remove("over"); }));
+refDrop.addEventListener("drop", (e) => setReference(e.dataTransfer.files[0]));
+$("refUrl").addEventListener("input", () => {
+  // A pasted URL replaces the uploaded file (file wins only if re-chosen).
+  if ($("refUrl").value.trim()) { state.referenceFile = null; $("refPreview").style.display = "none"; $("refPreview").removeAttribute("src"); $("refMeta").textContent = ""; }
+});
+
 // --- Step 3: presets --------------------------------------------------------
 async function loadPresets() {
   try {
@@ -85,7 +108,7 @@ async function loadPresets() {
   }
 }
 function showTokens(p) {
-  $("dnaTokens").innerHTML = `<label>Selected StyleDNA tokens — ${esc(p.name)}</label><pre>${esc(JSON.stringify({ palette: p.palette, typography: p.typography, captionStyle: p.captionStyle, speakerFraming: p.speakerFraming, backgroundEngine: p.backgroundEngine, motionProfile: p.motionProfile }, null, 2))}</pre>`;
+  $("dnaTokens").innerHTML = `<pre>${esc(JSON.stringify({ palette: p.palette, typography: p.typography, captionStyle: p.captionStyle, speakerFraming: p.speakerFraming, backgroundEngine: p.backgroundEngine, motionProfile: p.motionProfile }, null, 2))}</pre>`;
 }
 
 // --- Step 2: collect elements ----------------------------------------------
@@ -115,6 +138,10 @@ $("buildBtn").onclick = async () => {
     fd.append("elements", JSON.stringify(collectElements()));
     fd.append("script", $("scriptText").value);
     fd.append("style", state.style);
+    if (state.referenceFile) fd.append("reference", state.referenceFile);
+    const refUrl = $("refUrl").value.trim();
+    if (refUrl) fd.append("referenceUrl", refUrl);
+    fd.append("prompt", $("promptText").value);
     const r = await fetch("/api/build", { method: "POST", body: fd });
     const data = await r.json();
     if (!r.ok) throw new Error(data.error + (data.log ? "\n" + data.log : ""));
@@ -122,9 +149,12 @@ $("buildBtn").onclick = async () => {
     const t = data.timeline;
     const secs = (t.durationFrames / t.fps).toFixed(1);
     const beats = t.scenes.map((s) => `<tr><td>${esc(s.beat)}</td><td>${esc(s.kind)}</td><td>${s.startFrame}–${s.endFrame}</td><td>${((s.endFrame - s.startFrame) / t.fps).toFixed(1)}s</td></tr>`).join("");
+    const refLine = data.reference
+      ? `<p class="muted">Reference: ${esc(data.reference.type === "file" ? `uploaded file ${data.reference.filename}` : `URL ${data.reference.url}`)} — saved with the job; render uses preset ${esc(state.style)} (style extraction is Phase 2).</p>` : "";
+    const promptLine = data.prompt ? `<p class="muted">Prompt: ${esc(data.prompt)}</p>` : "";
     const warn = data.meta && data.meta.estimated
       ? `<div class="warn">⚠️ Captions are ESTIMATED (transcriptionSource: ${esc(data.meta.transcriptionSource)}) — evenly-spaced script words, not real word timestamps. Install faster-whisper for real captions.</div>` : "";
-    out.innerHTML = `<p><span class="ok">Timeline built.</span> ${t.durationFrames} frames · ${secs}s · ${t.captions.length} caption cues · <a href="${esc(data.timelineUrl)}" target="_blank" rel="noreferrer">download timeline JSON</a></p>${warn}
+    out.innerHTML = `<p><span class="ok">Timeline built.</span> ${t.durationFrames} frames · ${secs}s · ${t.captions.length} caption cues · <a href="${esc(data.timelineUrl)}" target="_blank" rel="noreferrer">download timeline JSON</a></p>${warn}${refLine}${promptLine}
       <table><tr><th>Beat</th><th>Card</th><th>Frames</th><th>Duration</th></tr>${beats}</table>`;
     $("renderBtn").disabled = false;
   } catch (e) {
