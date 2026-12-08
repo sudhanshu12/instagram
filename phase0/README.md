@@ -128,11 +128,14 @@ uses it for that build only: the planner and the Gemini style
 extraction both take the resolved key. The key is never written to
 disk, never logged, and never returned in a response; the build
 response only reports its source as `aiKey: "request" | "server" |
-null`. A malformed request key is ignored (falls back to the server
-key or none); a wrong but well-formed key fails the Gemini calls
-with 400 and the build falls back gracefully — planner to simple,
-style to the ffmpeg fingerprint. The app runs on plain http, so the
-box warns the user to use a key they can revoke.
+null`. A request key is accepted when it looks like a key (20-200
+chars, no spaces) — Google is the judge of whether it is valid, and
+a rejected key fails the Gemini calls with 400 and the build falls
+back gracefully (planner to simple, style to the ffmpeg fingerprint).
+The first version wrongly required keys to start with `AIza` and
+rejected the user's real key on Save; the check was loosened
+2026-12-08 after the user reported it. The app runs on plain http,
+so the box warns the user to use a key they can revoke.
 There is no preset picker on the page; the reference video or URL is
 enough for reference. (3) Prompt — free text, required; the video's words
 (captions) come from it. Then the big Generate button builds the

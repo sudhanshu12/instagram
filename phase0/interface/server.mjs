@@ -60,12 +60,14 @@ const DOTENV = readDotEnv();
 // Slice 6 (BYOK) — key source, in priority order: the key sent with this
 // build (the user pastes their own key in the app; it is saved in their
 // browser and sent with each Generate), else GEMINI_API_KEY env var, else
-// phase0/.env. A request key must look like a Gemini key (starts with
-// AIza); anything else is ignored. The key is never stored on disk, never
-// logged, and never returned in a response — only its source is reported.
+// phase0/.env. A request key is accepted as-is when it looks like a key
+// (20-200 chars, no spaces) — Google is the judge of whether it is valid,
+// and a rejected key just falls back gracefully. The key is never stored
+// on disk, never logged, and never returned in a response — only its
+// source is reported.
 function resolveGeminiKey(requestKey = null) {
   const req = typeof requestKey === "string" ? requestKey.trim() : "";
-  if (/^AIza[0-9A-Za-z_-]{20,100}$/.test(req)) return { key: req, source: "request" };
+  if (/^\S{20,200}$/.test(req)) return { key: req, source: "request" };
   const serverKey = process.env.GEMINI_API_KEY || DOTENV.GEMINI_API_KEY || null;
   if (serverKey) return { key: serverKey, source: "server" };
   return { key: null, source: null };

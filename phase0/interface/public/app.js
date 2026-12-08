@@ -114,9 +114,9 @@ function renderKeyCard() {
 }
 $("saveKeyBtn").onclick = () => {
   const v = $("keyInput").value.trim();
-  if (!/^AIza[0-9A-Za-z_-]{20,100}$/.test(v)) {
+  if (!/^\S{20,200}$/.test(v)) {
     const err = $("keyError");
-    err.textContent = "That doesn't look like a Gemini key — it starts with AIza…";
+    err.textContent = "That doesn't look like an API key — paste the whole key from Google AI Studio, with no spaces.";
     err.hidden = false;
     $("keyInput").focus();
     return;
