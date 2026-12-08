@@ -321,6 +321,13 @@ function main() {
     console.log(`[build-timeline] Transcription: faster-whisper, ${captions.length} real word cues. estimated=false.`);
   }
 
+  // Slice 5 — make the StyleDNA accent visible: the composition renders
+  // a caption word in the accent colour (wordHighlight) only when the
+  // cue has emphasis set, and nothing ever set it — so the accent token
+  // was dead in every render. Mark every 4th word as emphasis so the
+  // reference's accent colour actually appears in the caption band.
+  captions.forEach((c, i) => { if (i % 4 === 3) c.emphasis = true; });
+
   const hook = elements.hook || {};
   const product = elements.product || {};
   const terminal = elements.terminal || {};

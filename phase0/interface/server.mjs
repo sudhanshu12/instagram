@@ -16,6 +16,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -355,6 +356,225 @@ async function extractStyleFromReference(refPath) {
   }
 }
 
+// --- Slice 5: key-free style fingerprint (ffmpeg only) ----------------------
+// Same goal as Slice 3 (StyleDNA from an uploaded reference video) but
+// with no model call and no key: ffmpeg samples 6 frames, Node analyses
+// the raw pixels (dominant colours, saturation, brightness, shot changes)
+// and maps the measurements into a StyleDNA. Used when Gemini extraction
+// produces nothing (usually: no key), so the reference actually shapes
+// the reel instead of silently falling back to the preset. Style only,
+// never copy: only colour/pace tokens are kept; the reference's footage,
+// faces, logos and music are never reused. A pasted URL is never
+// downloaded or analysed. Any failure falls back to the preset — the
+// build never fails because extraction failed.
+function rgbToHex(rgb) {
+  const c = rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))));
+  return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function snap4(v) { return Math.round(v / 4) * 4; }
+function snapRgb(rgb) { return rgb.map(snap4); }
+function mixRgb(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+function lumaOf([r, g, b]) { return 0.2126 * r + 0.7152 * g + 0.0722 * b; }
+function satOf([r, g, b]) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  return mx === 0 ? 0 : (mx - mn) / mx;
+}
+function hueOf([r, g, b]) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  if (mx === mn) return 0;
+  const d = mx - mn;
+  let h;
+  if (mx === r) h = ((g - b) / d) % 6;
+  else if (mx === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  h *= 60;
+  return h < 0 ? h + 360 : h;
+}
+function hueName(h) {
+  if (h < 15 || h >= 345) return "red";
+  if (h < 45) return "orange";
+  if (h < 70) return "yellow";
+  if (h < 160) return "green";
+  if (h < 200) return "teal";
+  if (h < 250) return "blue";
+  if (h < 290) return "purple";
+  return "pink";
+}
+
+async function extractStyleFromReferenceFfmpeg(refPath) {
+  let durationSec = 0;
+  try {
+    const probe = await runCmd("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", refPath]);
+    if (probe.code !== 0) throw new Error(`ffprobe exited ${probe.code}`);
+    durationSec = parseFloat(JSON.parse(probe.stdout).format?.duration || 0);
+  } catch (e) {
+    console.warn(`[style-ffmpeg] could not probe reference (${e.message}) — using preset`);
+    return null;
+  }
+  if (!(durationSec > 0)) {
+    console.warn("[style-ffmpeg] could not probe reference duration — using preset");
+    return null;
+  }
+  const tmpDir = mkdtempSync(join(tmpdir(), "reel-style-ff-"));
+  try {
+    // Sample 6 frames at 48x48 RGB24 — small enough to analyse in Node,
+    // big enough for dominant colours. -map 0:v:0 so an MJPEG cover
+    // stream is never picked as the video stream. NOTE: -pix_fmt rgb24
+    // is required — without it ffmpeg outputs yuv420p bytes, which are
+    // not RGB and corrupt every measurement.
+    const pixels = [];
+    let sampled = 0;
+    for (let i = 0; i < 6; i++) {
+      const t = durationSec * (i + 0.5) / 6;
+      const out = join(tmpDir, `frame-${i}.rgb`);
+      const r = await runCmd("ffmpeg", ["-y", "-ss", t.toFixed(2), "-i", refPath, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=48:48", "-pix_fmt", "rgb24", "-f", "rawvideo", out]);
+      if (r.code !== 0 || !existsSync(out)) continue;
+      const buf = readFileSync(out);
+      if (buf.length !== 48 * 48 * 3) continue;
+      sampled++;
+      for (let p = 0; p < buf.length; p += 3) pixels.push([buf[p], buf[p + 1], buf[p + 2]]);
+    }
+    if (sampled < 4 || pixels.length === 0) {
+      console.warn(`[style-ffmpeg] only ${sampled}/6 frames sampled — using preset`);
+      return null;
+    }
+    const n = pixels.length;
+    // Dominant colour clusters (32-step buckets, mean + count).
+    const clusters = new Map();
+    for (const [r, g, b] of pixels) {
+      const key = `${r >> 5},${g >> 5},${b >> 5}`;
+      let c = clusters.get(key);
+      if (!c) { c = { count: 0, sr: 0, sg: 0, sb: 0 }; clusters.set(key, c); }
+      c.count++; c.sr += r; c.sg += g; c.sb += b;
+    }
+    const list = [...clusters.values()].map((c) => ({
+      count: c.count,
+      mean: [c.sr / c.count, c.sg / c.count, c.sb / c.count],
+    }));
+    const frequent = list.filter((c) => c.count >= n * 0.003);
+    if (!frequent.length) {
+      console.warn("[style-ffmpeg] no frequent colour cluster — using preset");
+      return null;
+    }
+    const byCount = [...frequent].sort((a, b) => b.count - a.count);
+    const background = snapRgb(byCount[0].mean);
+    const bgLuma = lumaOf(background);
+    const isLight = bgLuma > 128;
+    // Text: the darkest (light bg) or lightest (dark bg) frequent colour
+    // that is near-neutral, so coloured objects (hair, clothing) are not
+    // mistaken for type. Falls back to the darkest/lightest overall.
+    const neutral = frequent.filter((c) => satOf(c.mean) < 0.35);
+    let text;
+    if (isLight) {
+      const pool = neutral.length ? neutral : frequent;
+      text = snapRgb([...pool].sort((a, b) => lumaOf(a.mean) - lumaOf(b.mean))[0].mean);
+    } else {
+      const pool = neutral.length ? neutral : frequent;
+      text = snapRgb([...pool].sort((a, b) => lumaOf(b.mean) - lumaOf(a.mean))[0].mean);
+    }
+    // Accent: the mean of strongly saturated mid-bright pixels (the
+    // reference's punchy colour — e.g. red accent words). Tiered
+    // relaxation if the reference has little saturated colour.
+    let accent = null;
+    for (const minSat of [0.6, 0.45, 0.3]) {
+      let sr = 0, sg = 0, sb = 0, cnt = 0;
+      for (const [r, g, b] of pixels) {
+        const mx = Math.max(r, g, b);
+        const l = lumaOf([r, g, b]);
+        if (satOf([r, g, b]) > minSat && l >= 30 && l <= 210 && mx >= 80) {
+          sr += r; sg += g; sb += b; cnt++;
+        }
+      }
+      if (cnt >= 20) { accent = snapRgb([sr / cnt, sg / cnt, sb / cnt]); break; }
+    }
+    if (!accent) {
+      // No saturated colour at all (e.g. a greyscale reference): use the
+      // most saturated frequent cluster, even if it is grey.
+      accent = snapRgb([...frequent].sort((a, b) => satOf(b.mean) - satOf(a.mean))[0].mean);
+    }
+    // A greyscale reference can land the accent on the background
+    // itself (invisible accent). If the accent is nearly the background,
+    // use the type colour instead — it contrasts by construction.
+    const accentDist = Math.hypot(accent[0] - background[0], accent[1] - background[1], accent[2] - background[2]);
+    if (accentDist < 40) accent = [...text];
+    // Pacing: shot changes via scene detection (count showinfo frame
+    // lines — "n: ... pts: ..." — not the config lines, which would
+    // inflate the count).
+    let cuts = 0;
+    try {
+      const scene = await runCmd("ffmpeg", ["-i", refPath, "-map", "0:v:0", "-vf", "select='gt(scene,0.35)',showinfo", "-f", "null", "-"]);
+      cuts = (scene.stderr.match(/Parsed_showinfo.* n: /g) || []).length;
+    } catch { cuts = 0; }
+    const cutsPerSec = cuts / durationSec;
+    const pace = cutsPerSec < 0.25 ? "slow" : cutsPerSec <= 0.8 ? "medium" : "fast";
+    const avgShotSeconds = Math.min(10, Math.max(0.5, durationSec / Math.max(cuts, 1)));
+    // Map measurements into the StyleDNA shape (same shape Gemini
+    // produces, so validateStyleDNA accepts it as-is).
+    const surface = snapRgb(mixRgb(background, text, 0.12));
+    const mutedText = snapRgb(mixRgb(text, background, 0.4));
+    const hairline = snapRgb(mixRgb(background, text, 0.15));
+    const accentLight = snapRgb(mixRgb(accent, [255, 255, 255], 0.3));
+    const accentLuma = lumaOf(accent);
+    const accentSat = satOf(accent);
+    const accentDesc = accentSat < 0.15
+      ? "neutral"
+      : `${accentLuma < 90 ? "deep " : accentLuma > 160 ? "bright " : ""}${hueName(hueOf(accent))}`;
+    const bgDesc = bgLuma > 220 ? "near-white" : bgLuma > 180 ? "light" : bgLuma < 70 ? "dark" : "mid-tone";
+    const paceWord = pace === "slow" ? "calm" : pace === "fast" ? "fast-cut" : "studio";
+    const brightWord = bgLuma > 200 ? "Bright" : bgLuma < 70 ? "Dark" : "Balanced";
+    const summary = `${brightWord} ${paceWord} look — ${bgDesc} background, ${accentDesc} accents, ${isLight ? "dark" : "light"} bold type.`;
+    const dna = {
+      version: 1,
+      name: "Reference Style (ffmpeg)",
+      palette: {
+        background: rgbToHex(background),
+        surface: rgbToHex(surface),
+        text: rgbToHex(text),
+        mutedText: rgbToHex(mutedText),
+        accent: rgbToHex(accent),
+        accentGradient: [rgbToHex(accent), rgbToHex(accentLight)],
+        hairline: rgbToHex(hairline),
+        highlight: rgbToHex(accent),
+      },
+      typography: {
+        headlineFont: "Inter",
+        bodyFont: "Inter",
+        monoFont: "Courier New",
+        headlineWeight: 800,
+        bodyWeight: 500,
+        letterSpacing: -0.02,
+      },
+      captionStyle: {
+        position: "bottom",
+        fontSize: 56,
+        safeZonePx: { top: 80, bottom: 140, left: 48, right: 48 },
+        scrim: true,
+        wordHighlight: rgbToHex(accent),
+        maxWordsPerLine: 3,
+      },
+      speakerFraming: { kind: "rounded_card", borderRadius: 28, rimLight: true },
+      backgroundEngine: { kind: "flat", glowColor: rgbToHex(accent), glowOpacity: 0.15 },
+      motionProfile: {
+        springDamping: 100,
+        springStiffness: pace === "fast" ? 300 : pace === "medium" ? 200 : 150,
+        avgShotSeconds,
+      },
+      sfxVibe: pace === "fast" ? "tech" : "soft",
+    };
+    const validated = validateStyleDNA({ dna, summary });
+    if (!validated) {
+      console.warn("[style-ffmpeg] measured DNA failed validation — using preset");
+      return null;
+    }
+    return validated;
+  } catch (e) {
+    console.warn(`[style-ffmpeg] extraction failed (${String(e.message).split("\n")[0]}) — using preset`);
+    return null;
+  } finally {
+    try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+}
+
 // Openverse (Creative Commons, no key needed): first usable direct image
 // for a query, downloaded to destBase + extension (.jpg/.png by magic
 // bytes). Returns { file, source } or null. JPEG preferred, PNG accepted;
@@ -632,6 +852,42 @@ function runCmd(cmd, args, cwd = PHASE0) {
   });
 }
 
+// Slice 4.1 — colour-range fix: the extracted JPEG frames are full-range,
+// so a render can come out yuvj420p even with --pixel-format=yuv420p
+// (local renders come out yuv420p, so this only bites on the VPS).
+// After a successful render, probe the MP4's pix_fmt; if it is not already
+// yuv420p, re-encode it to limited-range yuv420p via a temp file and swap
+// it in atomically. Audio is copied untouched. Never fails the job: any
+// probe/convert error just logs a warning and keeps the original file.
+async function fixColorRange(mp4Path, pushLog) {
+  let pixFmt = null;
+  try {
+    const probe = await runCmd("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_streams", mp4Path]);
+    if (probe.code !== 0) throw new Error(`ffprobe exited ${probe.code}`);
+    const streams = JSON.parse(probe.stdout).streams || [];
+    const v = streams.find((s) => s.codec_type === "video") || {};
+    pixFmt = v.pix_fmt || null;
+  } catch (e) {
+    pushLog(`[range] could not probe pix_fmt, keeping render as-is: ${e.message}`);
+    return;
+  }
+  if (pixFmt === "yuv420p") {
+    pushLog(`[range] pix_fmt already yuv420p — skipping conversion`);
+    return;
+  }
+  pushLog(`[range] pix_fmt is ${pixFmt}, converting to yuv420p (limited range)`);
+  const tmpPath = `${mp4Path}.tmp.mp4`;
+  try {
+    const conv = await runCmd("ffmpeg", ["-y", "-i", mp4Path, "-vf", "scale=in_range=pc:out_range=tv,format=yuv420p", "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-c:a", "copy", tmpPath]);
+    if (conv.code !== 0) throw new Error(`ffmpeg exited ${conv.code}: ${(conv.stderr || "").split("\n").filter((l) => l.trim()).slice(-3).join(" ")}`);
+    renameSync(tmpPath, mp4Path);
+    pushLog(`[range] converted to yuv420p`);
+  } catch (e) {
+    try { rmSync(tmpPath, { force: true }); } catch { /* best effort */ }
+    pushLog(`[range] conversion failed, keeping original render: ${e.message}`);
+  }
+}
+
 // --- Render jobs (in-memory; local single-user tool) ------------------------
 const jobs = new Map();
 let jobSeq = 0;
@@ -697,6 +953,10 @@ async function startRenderJob(timelineId, style) {
         return;
       }
       job.mp4Url = `/out/${timelineId}.mp4`;
+      // Slice 4.1 — fix colour range if needed (renders can come out
+      // yuvj420p on the VPS); never fails the job, QA runs on the
+      // final file.
+      await fixColorRange(mp4Path, pushLog);
       // QA gate on the finished MP4.
       const qa = await runNode(["scripts/qa.mjs", mp4Path, "--timeline", timelinePath]);
       const lines = (qa.stdout + qa.stderr).split("\n").filter((l) => l.trim());
@@ -881,17 +1141,21 @@ const server = http.createServer(async (req, res) => {
           reference = { type: "url", url: refUrl };
         }
       }
-      // Slice 3 — style extraction from an uploaded reference video
-      // (best effort, never fails the build). A pasted URL is stored only
-      // and never analysed; no reference → preset. The extracted DNA is
-      // written to out/<id>.style-dna.json after the timeline builds, and
-      // the render prefers it over the preset.
+      // Slice 3 + Slice 5 — style extraction from an uploaded reference
+      // video (best effort, never fails the build). Gemini first (only
+      // when a key exists), then the ffmpeg-only fingerprint (no key
+      // needed). Either way the reference shapes the reel; only if both
+      // fail → preset. A pasted URL is stored only and never analysed;
+      // no reference → preset. The extracted DNA is written to
+      // out/<id>.style-dna.json after the timeline builds, and the
+      // render prefers it over the preset.
       let styleMode = "preset";
       let styleSummary = null;
       let styleNote = null;
       let extractedDna = null;
       if (reference?.type === "file" && refPath) {
-        const extracted = await extractStyleFromReference(refPath);
+        const extracted = (await extractStyleFromReference(refPath))
+          || (await extractStyleFromReferenceFfmpeg(refPath));
         if (extracted) {
           styleMode = "reference";
           styleSummary = extracted.summary;

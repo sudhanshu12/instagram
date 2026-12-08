@@ -96,6 +96,28 @@ The page says "Style matched from your reference" or "Default style".
 Test hook: `REEL_STYLE_SHIM=<path to a {dna, summary} JSON file>` skips
 the Gemini call and validates a canned extraction instead, so the full
 server path can be tested without a key.
+
+Key-free matching (Slice 5): with no Gemini key, Slice 3 silently
+fell back to the preset and the reference was ignored — the reel
+never matched it. Now the build tries a ffmpeg-only fingerprint
+whenever Gemini produces nothing: ffmpeg samples the same 6 frames
+downscaled to 48×48 as raw RGB24 (`-pix_fmt rgb24` is required —
+without it ffmpeg outputs yuv420p bytes, which are not RGB and
+corrupt every measurement) and Node measures them — dominant colour
+clusters for the background, the mean of strongly saturated
+mid-bright pixels for the accent, the darkest/lightest near-neutral
+frequent colour for the type, and shot changes (scene detection) for
+the pace — then maps the measurements into a StyleDNA in the same
+shape Gemini produces, validated through the same
+`validateStyleDNA`. Priority is Gemini > ffmpeg > preset; a pasted
+URL is still stored only and never analysed; any extraction failure
+falls back to the preset and the build never fails over it. The
+accent token is made visible in the same slice: the composition only
+paints a caption word in the accent colour (`wordHighlight`) when
+its cue has `emphasis` set, and nothing ever set it — so the accent
+was dead in every render. `build-timeline.mjs` now marks every 4th
+caption word as emphasis, so the reference's accent colour actually
+appears in the caption band.
 There is no preset picker on the page; the reference video or URL is
 enough for reference. (3) Prompt — free text, required; the video's words
 (captions) come from it. Then the big Generate button builds the
@@ -155,6 +177,18 @@ gone) — Generate always builds a fresh timeline. The 2-sentence
 prompt gap is also fixed in this slice: `--simple` with a raw video
 now always builds exactly 3 scenes (hook clip, middle speaker,
 outro clip), so the middle never replays the outro clip.
+
+Colour range (Slice 4.1): the extracted JPEG frames are full-range,
+so a render can still come out `yuvj420p` even with
+`--pixel-format=yuv420p` (local renders come out `yuv420p`, so this
+only bites on the VPS — the first VPS Slice 4 render failed QA 6/7
+on this one check). After a successful render and before the QA
+gate, the server probes the MP4's `pix_fmt` with ffprobe: if it is
+already `yuv420p` the step is skipped; otherwise ffmpeg re-encodes
+it to limited-range `yuv420p` (`scale=in_range=pc:out_range=tv,
+format=yuv420p`, audio copied untouched) into a temp file and swaps
+it in atomically. Any probe/convert failure just logs a warning and
+keeps the original file — the job never fails over this step.
 
 AI planner (Slice 1): when a Gemini key is set (`GEMINI_API_KEY`
 env var or `phase0/.env` — gitignored, never logged or returned),
