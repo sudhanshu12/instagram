@@ -25,7 +25,7 @@ function kindOf(file) {
   if (file.type.startsWith("audio/")) return "audio";
   if (file.type.startsWith("image/")) return "image";
   const ext = (file.name.split(".").pop() || "").toLowerCase();
-  if (["mp4", "mov", "webm", "mkv"].includes(ext)) return "video";
+  if (["mp4", "m4v", "mov", "webm", "mkv"].includes(ext)) return "video";
   if (["mp3", "wav", "m4a", "ogg"].includes(ext)) return "audio";
   if (["jpg", "jpeg", "png", "webp"].includes(ext)) return "image";
   return "file";

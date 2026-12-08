@@ -680,7 +680,7 @@ const server = http.createServer(async (req, res) => {
       // Assets: multiple files under "assets" (video / audio / image).
       // A legacy single "video" part is also accepted as one asset.
       const KIND_BY_EXT = {
-        ".mp4": "video", ".mov": "video", ".webm": "video", ".mkv": "video",
+        ".mp4": "video", ".m4v": "video", ".mov": "video", ".webm": "video", ".mkv": "video",
         ".mp3": "audio", ".wav": "audio", ".m4a": "audio", ".ogg": "audio",
         ".jpg": "image", ".jpeg": "image", ".png": "image", ".webp": "image",
       };
@@ -700,7 +700,7 @@ const server = http.createServer(async (req, res) => {
       for (const file of rawAssets) {
         if (!file.data.length) continue;
         const kind = classifyAsset(file);
-        if (!kind) return sendJson(res, 400, { error: `Unsupported file type: ${file.filename} — upload a video (.mp4/.mov/.webm/.mkv), audio (.mp3/.wav/.m4a/.ogg) or image (.jpg/.png/.webp)` });
+        if (!kind) return sendJson(res, 400, { error: `Unsupported file type: ${file.filename} — upload a video (.mp4/.m4v/.mov/.webm/.mkv), audio (.mp3/.wav/.m4a/.ogg) or image (.jpg/.png/.webp)` });
         assets.push({ ...file, kind });
       }
       const firstVideo = assets.find((a) => a.kind === "video");
@@ -744,8 +744,8 @@ const server = http.createServer(async (req, res) => {
       let videoFile = null;
       if (firstVideo) {
         const ext = extname(firstVideo.filename || "").toLowerCase();
-        if (![".mp4", ".mov", ".webm", ".mkv"].includes(ext)) {
-          return sendJson(res, 400, { error: `Video must be .mp4/.mov/.webm/.mkv, got: ${firstVideo.filename}` });
+        if (![".mp4", ".m4v", ".mov", ".webm", ".mkv"].includes(ext)) {
+          return sendJson(res, 400, { error: `Video must be .mp4/.m4v/.mov/.webm/.mkv, got: ${firstVideo.filename}` });
         }
         videoFile = `raw-${id}${ext}`;
         copyFileSync(firstVideo.savedPath, join(REMOTION_PUBLIC, videoFile));
@@ -772,8 +772,8 @@ const server = http.createServer(async (req, res) => {
       const refFile = files.get("reference");
       if (refFile && refFile.data.length) {
         const ext = extname(refFile.filename || "").toLowerCase();
-        if (![".mp4", ".mov", ".webm", ".mkv"].includes(ext)) {
-          return sendJson(res, 400, { error: `Reference must be a video file (.mp4/.mov/.webm/.mkv), got: ${refFile.filename}` });
+        if (![".mp4", ".m4v", ".mov", ".webm", ".mkv"].includes(ext)) {
+          return sendJson(res, 400, { error: `Reference must be a video file (.mp4/.m4v/.mov/.webm/.mkv), got: ${refFile.filename}` });
         }
         refPath = join(UPLOADS_DIR, `${id}-reference-${safeName(refFile.filename)}`);
         writeFileSync(refPath, refFile.data);
