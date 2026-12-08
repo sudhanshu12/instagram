@@ -82,22 +82,38 @@ function validatePlan(obj, durationSec, hasVideo) {
   if (typeof obj.script !== "string" || !obj.script.trim() || obj.script.length > 5000) return null;
   if (!Array.isArray(obj.scenes) || obj.scenes.length < 1 || obj.scenes.length > 5) return null;
   const scenes = [];
-  for (const s of obj.scenes) {
+  const n = obj.scenes.length;
+  for (let i = 0; i < n; i++) {
+    const s = obj.scenes[i];
     if (!s || typeof s !== "object") return null;
     if (s.kind !== "speaker" && s.kind !== "image_card" && s.kind !== "video_clip" && s.kind !== "kinetic") return null;
-    if ((s.kind === "video_clip" || s.kind === "kinetic") && !hasVideo) return null;
+    // Slice 9 — hard constraint: when a raw video exists, EVERY middle
+    // scene is kinetic. A prompt tweak is not enough — Gemini still
+    // returned speaker middles (live build gr7t: a kinetic scene then
+    // a flat speaker card that hid the video). A speaker/image_card
+    // middle is converted here, with trims from the even split
+    // (build-timeline normalizes them to exactly the scene length).
+    // Image-only builds keep speaker/image_card middles unchanged.
+    let kind = s.kind;
+    const isMiddle = i > 0 && i < n - 1;
+    if (hasVideo && isMiddle && (kind === "speaker" || kind === "image_card")) kind = "kinetic";
+    if ((kind === "video_clip" || kind === "kinetic") && !hasVideo) return null;
     if (typeof s.headline !== "string" || !s.headline.trim() || s.headline.length > 200) return null;
-    const scene = { kind: s.kind, headline: s.headline.trim() };
+    const scene = { kind, headline: s.headline.trim() };
     if (typeof s.subhead === "string" && s.subhead.trim()) scene.subhead = s.subhead.trim().slice(0, 200);
-    if (s.kind === "image_card") {
+    if (kind === "image_card") {
       if (typeof s.imageQuery !== "string" || !s.imageQuery.trim()) return null;
       scene.imageQuery = s.imageQuery.trim().slice(0, 80);
     }
-    if (s.kind === "video_clip" || s.kind === "kinetic") {
-      if (typeof s.videoStartSec !== "number" || typeof s.videoEndSec !== "number") return null;
-      if (!(s.videoStartSec >= 0 && s.videoEndSec > s.videoStartSec && s.videoEndSec <= durationSec)) return null;
-      scene.videoStartSec = s.videoStartSec;
-      scene.videoEndSec = s.videoEndSec;
+    if (kind === "video_clip" || kind === "kinetic") {
+      // Converted middles may not carry trims: fall back to the even
+      // split of the raw video (build-timeline normalizes to exactly
+      // the scene length, so an approximate trim is fine).
+      const start = typeof s.videoStartSec === "number" ? s.videoStartSec : (i * durationSec) / n;
+      const end = typeof s.videoEndSec === "number" ? s.videoEndSec : ((i + 1) * durationSec) / n;
+      if (!(start >= 0 && end > start && end <= durationSec)) return null;
+      scene.videoStartSec = start;
+      scene.videoEndSec = end;
     }
     scenes.push(scene);
   }
@@ -116,9 +132,11 @@ async function planWithGemini(prompt, durationSec, hasVideo, styleNote = null, k
     "Shape: { \"script\": \"full caption text, plain sentences\", \"scenes\": [ { \"kind\": \"speaker\" | \"image_card\" | \"video_clip\" | \"kinetic\", \"headline\": \"short line, max 8 words\", \"subhead\": \"optional short line\", \"imageQuery\": \"2-5 word photo search, only for image_card\", \"videoStartSec\": number, \"videoEndSec\": number } ] }",
     `The video is ${durationSec.toFixed(1)} seconds long; plan 1-5 scenes that split the time evenly.`,
     hasVideo
-      ? `The user uploaded their own raw video, and the reel MUST open and close on their real footage: the FIRST scene is kind video_clip (a trim from the start of the raw video, 0 to about 15-20% of the length) and the LAST scene is kind video_clip (a trim ending at the full video length, about the last 15%). Middle scenes are kind kinetic (the raw video plays full-bleed with giant kinetic captions in the reference's colours — use this when the message is carried by the speaker's own words) or image_card (a stock photo that helps the message). kinetic scenes need videoStartSec and videoEndSec in seconds, inside [0, ${durationSec.toFixed(1)}], covering the middle of the raw video between the hook and outro trims.`
+      ? `The user uploaded their own raw video, and the reel MUST open and close on their real footage: the FIRST scene is kind video_clip (a trim from the start of the raw video, 0 to about 15-20% of the length) and the LAST scene is kind video_clip (a trim ending at the full video length, about the last 15%). Middle scenes are kind kinetic ONLY — never speaker, never image_card: every middle scene plays the raw video full-bleed with giant kinetic captions in the reference's colours, and a flat card that hides the video is not allowed. kinetic scenes need videoStartSec and videoEndSec in seconds, inside [0, ${durationSec.toFixed(1)}], covering the middle of the raw video between the hook and outro trims.`
       : "There is no raw video: use only speaker and image_card kinds — never video_clip or kinetic.",
-    "Use 1-3 image_card scenes when a photo would help the message; the rest speaker. imageQuery must describe a real photo (e.g. \"parent reading to child\").",
+    hasVideo
+      ? "Middle scenes are kinetic only — do not use speaker or image_card kinds at all when a raw video is available."
+      : "Use 1-3 image_card scenes when a photo would help the message; the rest speaker. imageQuery must describe a real photo (e.g. \"parent reading to child\").",
     "The script is what the video says, word for word — write it in the user's voice, matching their prompt. Headlines are the on-screen lines, short and punchy.",
     "A reference video/URL, if any, is style reference only — do not extract style, colours or fonts from it.",
     styleNote ? `Style reference summary — the reel should follow this look and rhythm: ${styleNote}` : null,

@@ -21,9 +21,13 @@
 // video_clip AND kinetic scenes play trims of the raw video (hook =
 // first scene, outro = last scene, kinetic = middle); their trims are
 // normalized to exactly fill their scene so the clip never freezes
-// mid-scene. Captions come from plan.script; frames split evenly. The
-// server passes --plan when the planner succeeded, --simple otherwise;
-// an invalid plan file exits non-zero.
+// mid-scene. Slice 9: when a raw video is available, EVERY middle
+// scene is kinetic — a speaker/image_card middle is converted (trim
+// from its own frame range mapped onto the raw video); image-only
+// builds keep speaker/image_card middles. Captions come from
+// plan.script; frames split evenly. The server passes --plan when the
+// planner succeeded, --simple otherwise; an invalid plan file exits
+// non-zero.
 //
 // Transcription — HONESTY RULE:
 //   * If faster-whisper is installed, it is used and word timestamps are real.
@@ -177,12 +181,28 @@ function buildPlanScenes(plan, durationFrames, video) {
   const scenes = plan.scenes.map((s, i) => {
     const startFrame = Math.round((i * durationFrames) / n);
     const endFrame = i === n - 1 ? durationFrames : Math.round(((i + 1) * durationFrames) / n);
+    // Slice 9 — hard constraint (defense in depth; the server's
+    // validatePlan converts too): when a raw video is available
+    // (videoOpt set), EVERY middle scene is kinetic. A speaker or
+    // image_card middle becomes kinetic with a trim from its own frame
+    // range mapped onto the raw video (the normalization below then
+    // forces it to exactly the scene length). Image-only builds keep
+    // speaker/image_card middles unchanged.
+    let kind = s.kind;
+    if (video && i > 0 && i < n - 1 && (kind === "speaker" || kind === "image_card")) {
+      console.warn(`[build-timeline] Slice 9: middle scene ${i + 1} was ${s.kind}, converted to kinetic (raw video exists — no flat cards).`);
+      kind = "kinetic";
+    }
     const props = { headline: s.headline, subhead: s.subhead || "" };
-    if (s.kind === "image_card" && s.imageSrc) props.imageSrc = s.imageSrc;
-    if (s.kind === "video_clip" || s.kind === "kinetic") {
+    if (kind === "image_card" && s.imageSrc) props.imageSrc = s.imageSrc;
+    if (kind === "video_clip" || kind === "kinetic") {
       const sceneLenSec = (endFrame - startFrame) / 30;
-      let start = Math.min(Math.max(s.videoStartSec ?? 0, 0), durationSec);
-      let end = Math.min(Math.max(s.videoEndSec ?? durationSec, start + 0.1), durationSec);
+      // Converted middles carry no trims: map the scene's own frame
+      // range onto the raw video proportionally.
+      const fallbackStart = (startFrame / durationFrames) * durationSec;
+      const fallbackEnd = (endFrame / durationFrames) * durationSec;
+      let start = Math.min(Math.max(s.videoStartSec ?? fallbackStart, 0), durationSec);
+      let end = Math.min(Math.max(s.videoEndSec ?? fallbackEnd, start + 0.1), durationSec);
       // Normalize the trim to exactly the scene length. The comparisons
       // need an epsilon: after `end = start + sceneLenSec`, floating
       // point can leave `end - start` one ulp UNDER sceneLenSec, which
@@ -203,7 +223,7 @@ function buildPlanScenes(plan, durationFrames, video) {
     return {
       id: `s${i + 1}-plan`,
       beat: "custom",
-      kind: s.kind,
+      kind,
       startFrame,
       endFrame,
       props,

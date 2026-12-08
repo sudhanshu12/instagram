@@ -300,6 +300,53 @@ reference): 0 cuts, avgShotSeconds 7.1, kinetic continuous with
 no `cutFrames`, render QA 7/7. Test C (image-only): single
 speaker scene, no kinetic, no crash, render QA 7/7.
 
+All-kinetic middles + caption safe zone (Slice 9): the live build
+gr7t came back mixed — a kinetic scene, then a flat speaker card
+("Vibrant Red Accents") that hid the raw video — because the Gemini
+planner chose a speaker middle and nothing stopped it; a prompt
+tweak alone was not enough. When a raw video exists, EVERY middle
+scene is now kinetic, enforced as a hard constraint in two layers:
+`validatePlan` in `interface/server.mjs` converts any speaker /
+image_card middle to kinetic (trims from the even split of the raw
+video; the planner prompt was tightened the same way, and the
+image_card/speaker guidance is now image-only only), and
+`buildPlanScenes` in `scripts/build-timeline.mjs` converts again as
+defense in depth (trim from the scene's own frame range mapped onto
+the raw video, then normalized to exactly the scene length), so the
+CLI `--plan` path is covered too. Hook and outro stay video_clip.
+Image-only builds keep speaker/image_card middles unchanged — the
+conversion is keyed on a real uploaded video (`--video-file` is only
+passed then; the image-only zoompan stand-in never sets it).
+The small global caption band (`WordTimedCaptions`, both composition
+files) now always anchors to the DNA safe zone, never the frame
+edge: position "top" → top at safeZone.top; "bottom" → bottom at
+safeZone.bottom; "middle" (or anything else) → the bottom safe zone
+as the safe default, so small captions never cover the speaker's
+face and never clip — the centred position is reserved for the giant
+kinetic words. Before this, "middle" set neither top nor bottom, so
+the band sat at the top edge. Falls back to {top: 80, bottom: 140,
+left: 48, right: 48} when the DNA carries no safeZone. The kinetic
+scene's giant centred words are untouched. Note: pixel measurement
+of the live gr7t video showed its "top"-position captions already
+starting at y≈89–100 (inside the 80 px safe zone) — the half-cut
+look in the chat preview was a thumbnail crop, not the render; the
+genuine defect was the unanchored "middle" case. Verified
+2026-12-08 locally: `validatePlan` unit tests 9/9 (gr7t-like plan →
+video_clip/kinetic/kinetic/video_clip with trims 7.5–15 / 15–22.5;
+image_card middle → kinetic with imageQuery dropped; image-only
+plan keeps speakers; non-clip hook still rejected); CLI `--plan`
+with a stub [video_clip, speaker, speaker, video_clip] plan →
+video_clip 0–203 / kinetic 203–405 (trim 7.539–14.272) / kinetic
+405–608 (trim 15.04–21.807) / video_clip 608–810; render of that
+converted plan QA 7/7 (1080×1920, 30 fps, h264, yuv420p, AAC
+48 kHz, 27.01 s) — middle frames show giant words over video (mean
+RGB ≈142, not the flat-card ≈250), hook caption first text row y=91
+(≥80 safe zone); image-only build with a "middle"-position DNA →
+2 speaker scenes kept, render QA 7/7, caption words at rows
+1727–1767 (bottom safe zone, edge 1780), no text in the top band.
+`--simple` with a raw video still builds exactly video_clip /
+kinetic / video_clip.
+
 Colour range (Slice 4.1): the extracted JPEG frames are full-range,
 so a render can still come out `yuvj420p` even with
 `--pixel-format=yuv420p` (local renders come out `yuv420p`, so this

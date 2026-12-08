@@ -50,14 +50,25 @@ function WordTimedCaptions({ styleDNA: dna, timeline }: Pick<ReelInputProps, "st
   const active = timeline.captions.filter((c) => frame >= c.startFrame && frame < c.endFrame);
   if (active.length === 0) return null;
   const cap = dna.captionStyle;
+  // Slice 9 — the small caption band must ALWAYS anchor to the DNA
+  // safe zone, never the frame edge. "top" → top edge at safeZone.top;
+  // "bottom" → bottom edge at safeZone.bottom; "middle" (or anything
+  // else) → the bottom safe zone as the safe default — small captions
+  // must never cover the speaker's face and never clip. The centred
+  // position is reserved for the giant kinetic words (KineticVideo).
+  // Before this, "middle" set neither top nor bottom, so the band sat
+  // at the top edge. Fall back to the standard safe zone when the DNA
+  // carries none.
+  const sz = cap.safeZonePx ?? { top: 80, bottom: 140, left: 48, right: 48 };
+  const anchorTop = cap.position === "top";
   return (
     <div
       style={{
         position: "absolute",
-        left: cap.safeZonePx.left,
-        right: cap.safeZonePx.right,
-        bottom: cap.position === "bottom" ? cap.safeZonePx.bottom : undefined,
-        top: cap.position === "top" ? cap.safeZonePx.top : undefined,
+        left: sz.left,
+        right: sz.right,
+        bottom: anchorTop ? undefined : sz.bottom,
+        top: anchorTop ? sz.top : undefined,
         textAlign: "center",
         fontFamily: dna.typography.headlineFont,
         fontWeight: dna.typography.headlineWeight ?? 800,
