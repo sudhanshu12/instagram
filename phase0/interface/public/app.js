@@ -143,10 +143,13 @@ $("generateBtn").onclick = async () => {
     const plannerLine = data.planner === "gemini"
       ? `<p class="muted">Planned by AI.</p>`
       : `<p class="muted">AI unavailable — used the simple plan.</p>`;
+    const styleLine = data.style === "reference"
+      ? `<p class="muted">Style matched from your reference.${data.styleSummary ? ` ${esc(data.styleSummary)}` : ""}</p>`
+      : `<p class="muted">Default style.${data.styleNote ? ` ${esc(data.styleNote)}` : ""}</p>`;
     const photoCount = (data.images || []).filter((i) => i.status === "ok").length;
     const imageLine = photoCount
       ? `<p class="muted">${photoCount} scene${photoCount > 1 ? "s" : ""} got a photo.</p>` : "";
-    setStatus(`<p><span class="ok">Timeline built.</span> ${data.timeline.durationFrames} frames · ${data.timeline.captions.length} caption cues.</p>${plannerLine}${imageLine}${extraLine}`);
+    setStatus(`<p><span class="ok">Timeline built.</span> ${data.timeline.durationFrames} frames · ${data.timeline.captions.length} caption cues.</p>${plannerLine}${styleLine}${imageLine}${extraLine}`);
     if (data.log) setLog(data.log.split("\n").slice(-20));
     // Render
     btn.textContent = "Rendering… (this takes 1–2 minutes)";

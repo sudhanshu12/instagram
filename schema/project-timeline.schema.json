@@ -152,6 +152,7 @@
             "enum": [
               "speaker",
               "image_card",
+              "video_clip",
               "browser_product_card",
               "terminal_command_card",
               "checklist_progress_card",
@@ -221,6 +222,38 @@
     },
     "title": {
       "minLength": 1,
+      "type": "string"
+    },
+    "video": {
+      "description": "The raw video the timeline was built from (ffprobe at build time). durationSec is the FULL video length; the timeline itself is capped at 27s.",
+      "properties": {
+        "durationSec": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "hasAudio": {
+          "type": "boolean"
+        },
+        "height": {
+          "type": "integer"
+        },
+        "sourceFps": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "durationSec",
+        "sourceFps",
+        "hasAudio"
+      ],
+      "type": "object"
+    },
+    "videoFile": {
+      "description": "Copy of the user's raw video in Remotion's public/ (raw-<id>.<ext>), the file video_clip scenes play. Unset for image-only input.",
       "type": "string"
     },
     "version": {

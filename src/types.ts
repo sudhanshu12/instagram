@@ -8,6 +8,7 @@ export type Beat = "hook" | "product" | "workflow" | "bridge" | "cta" | "custom"
 export type SceneKind =
   | "speaker"
   | "image_card"
+  | "video_clip"
   | "browser_product_card"
   | "terminal_command_card"
   | "checklist_progress_card"
@@ -99,7 +100,7 @@ export interface SceneAudio {
 
 /** Card-specific props. No colours/fonts here — those come from StyleDNA. */
 export type SceneProps =
-  | { headline?: string; subhead?: string; speakerSrc?: string; imageSrc?: string }
+  | { headline?: string; subhead?: string; speakerSrc?: string; imageSrc?: string; videoSrc?: string; videoStartSec?: number; videoEndSec?: number }
   | {
       url: string;
       title: string;
@@ -156,6 +157,13 @@ export interface ProjectTimeline {
   /** Uploaded voiceover file (public/voiceover-<id>.mp3) when one was
    *  supplied; unset means the render uses the silence placeholder. */
   audioFile?: string;
+  /** Copy of the user's raw video in Remotion's public/ (public/raw-<id>.<ext>),
+   *  the file video_clip scenes play. Unset for image-only input. */
+  videoFile?: string;
+  /** The raw video the timeline was built from (ffprobe at build time).
+   *  durationSec is the FULL video length; the timeline itself is capped
+   *  at 27s (durationFrames). sourceFps is the camera frame rate. */
+  video?: { durationSec: number; sourceFps: number; width?: number; height?: number; hasAudio: boolean };
   voicePatches?: VoicePatch[];
   exports?: {
     aspect: "9:16" | "16:9" | "4:5";

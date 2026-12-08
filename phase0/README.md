@@ -20,9 +20,12 @@ Remotion preview → local MP4 render → ffprobe QA.
 
 - No auth, no billing, no multi-tenancy, no cloud/Lambda rendering.
 - No voice cloning. No multi-reference merge.
-- **No real audio yet.** The render mixes in `public/silence.mp3`
-  (30s of silence) so the MP4 has an audio stream and passes QA.
-  The raw video's camera audio is NOT in the render. Phase 1 wires it in.
+- **Real audio only in video_clip scenes.** The render mixes in `public/silence.mp3`
+  (30s of silence) so the MP4 has an audio stream and passes QA — unless
+  a voiceover was uploaded (then the voiceover plays). Since Slice 2,
+  `video_clip` scenes (hook + outro) play the raw video's own sound when
+  no voiceover exists; a voiceover mutes them. Camera audio is NOT in
+  the middle graphics scenes. Phase 1 wires per-scene audio properly.
 - No reference-video ingestion. Presets only.
 
 ## Run it
@@ -81,9 +84,19 @@ allowed); each file shows as a card with a preview, name, size and a
 Remove button. Generate stays disabled until there is a video or an
 image. (2) Style reference — upload a reference video or paste a
 video URL (file wins if both; a URL is stored only, never downloaded).
-Style extraction from a reference is Phase 2: today the reference is
-saved with the job and the render uses the default style (Obsidian) —
-there is no preset picker on the page; the reference video or URL is
+Style matching (Slice 3): when the reference is an UPLOADED video and
+a Gemini key is set, the build samples 6 frames from it and asks
+Gemini vision for StyleDNA tokens only — colours, fonts, caption
+look, pacing — written to `out/<id>.style-dna.json` and used for the
+render instead of the default style. Style only, never copy: the
+reference's footage, logos, faces and music are never reused. A pasted
+URL is never downloaded or analysed. Any extraction failure falls back
+to the default style (Obsidian) — the build never fails because of it.
+The page says "Style matched from your reference" or "Default style".
+Test hook: `REEL_STYLE_SHIM=<path to a {dna, summary} JSON file>` skips
+the Gemini call and validates a canned extraction instead, so the full
+server path can be tested without a key.
+There is no preset picker on the page; the reference video or URL is
 enough for reference. (3) Prompt — free text, required; the video's words
 (captions) come from it. Then the big Generate button builds the
 timeline and renders, with a live log; the finished video plays on
@@ -104,11 +117,31 @@ lines/sentences, each one speaker scene, duration split evenly.
 Captions are estimates from the prompt when faster-whisper is
 absent, labelled as such.
 
+Real video clips (Slice 2): the reel opens and closes on the user's
+own footage. The raw video is copied to `public/raw-<id>.<ext>` and
+the first scene (hook, first 20% of the timeline) and the last scene
+(outro/CTA, last 15%) are `video_clip` scenes that play trims of it
+full-screen (`OffthreadVideo`, `objectFit: cover` — uniform scaling
+only, never stretched; a landscape clip is cropped, never squished).
+Middle scenes stay motion graphics (`speaker` / `image_card`) — photos
+appear ONLY in the middle graphics scenes, never in the hook/outro.
+Audio rule: if a voiceover was uploaded, the clips are muted and the
+voiceover is the only audio; with no voiceover, the clips play at full
+volume so the raw video's own sound is heard during its scenes (the
+silence placeholder still runs underneath). Image-only input has no
+raw video, so no `video_clip` scene is ever emitted there. Trims are
+stored as seconds (`videoStartSec`/`videoEndSec`) and normalized to
+exactly fill their scene, so a clip never freezes mid-scene.
+
 AI planner (Slice 1): when a Gemini key is set (`GEMINI_API_KEY`
 env var or `phase0/.env` — gitignored, never logged or returned),
 Generate asks Gemini 2.5 Flash to plan the video from the prompt
 (scenes, script, photo searches) and the build uses `--plan` instead
-of `--simple`. For each planned `image_card` scene a real stock photo
+of `--simple`. The planner is told the reel must open and close on
+the user's real footage: with a raw video, the first and last planned
+scenes are `video_clip` (hook trim from 0, outro trim ending at the
+full video length); without one, only `speaker`/`image_card` are
+allowed. For each planned `image_card` scene a real stock photo
 is fetched from Openverse (Creative Commons, no key; Pexels is the
 later swap and needs a Pexels API key) and saved to
 `public/image-<id>-<n>.jpg`; a photo that fails to download

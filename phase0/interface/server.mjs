@@ -9,14 +9,18 @@
 import http from "node:http";
 import { spawn, execFile } from "node:child_process";
 import {
+  copyFileSync,
   createReadStream,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -57,14 +61,18 @@ function geminiKey() {
 }
 
 // Strict validation of a Gemini plan. Returns a cleaned plan or null.
-function validatePlan(obj) {
+// hasVideo: a raw video was uploaded, so video_clip scenes are allowed
+// — and required first + last (the reel opens and closes on the user's
+// real footage). Without a raw video they are rejected.
+function validatePlan(obj, durationSec, hasVideo) {
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
   if (typeof obj.script !== "string" || !obj.script.trim() || obj.script.length > 5000) return null;
   if (!Array.isArray(obj.scenes) || obj.scenes.length < 1 || obj.scenes.length > 5) return null;
   const scenes = [];
   for (const s of obj.scenes) {
     if (!s || typeof s !== "object") return null;
-    if (s.kind !== "speaker" && s.kind !== "image_card") return null;
+    if (s.kind !== "speaker" && s.kind !== "image_card" && s.kind !== "video_clip") return null;
+    if (s.kind === "video_clip" && !hasVideo) return null;
     if (typeof s.headline !== "string" || !s.headline.trim() || s.headline.length > 200) return null;
     const scene = { kind: s.kind, headline: s.headline.trim() };
     if (typeof s.subhead === "string" && s.subhead.trim()) scene.subhead = s.subhead.trim().slice(0, 200);
@@ -72,8 +80,15 @@ function validatePlan(obj) {
       if (typeof s.imageQuery !== "string" || !s.imageQuery.trim()) return null;
       scene.imageQuery = s.imageQuery.trim().slice(0, 80);
     }
+    if (s.kind === "video_clip") {
+      if (typeof s.videoStartSec !== "number" || typeof s.videoEndSec !== "number") return null;
+      if (!(s.videoStartSec >= 0 && s.videoEndSec > s.videoStartSec && s.videoEndSec <= durationSec)) return null;
+      scene.videoStartSec = s.videoStartSec;
+      scene.videoEndSec = s.videoEndSec;
+    }
     scenes.push(scene);
   }
+  if (hasVideo && (scenes[0].kind !== "video_clip" || scenes[scenes.length - 1].kind !== "video_clip")) return null;
   return { script: obj.script.trim(), scenes };
 }
 
@@ -81,18 +96,22 @@ function validatePlan(obj) {
 // validated plan or null on ANY failure (no key, network, non-200, bad
 // JSON, bad shape) — the caller falls back to --simple. Never throws,
 // never logs the key.
-async function planWithGemini(prompt, durationSec) {
+async function planWithGemini(prompt, durationSec, hasVideo, styleNote = null) {
   const key = geminiKey();
   if (!key) return null;
   const instruction = [
     "You plan short vertical videos (9:16). Return STRICT JSON only, no markdown, no explanation.",
-    "Shape: { \"script\": \"full caption text, plain sentences\", \"scenes\": [ { \"kind\": \"speaker\" | \"image_card\", \"headline\": \"short line, max 8 words\", \"subhead\": \"optional short line\", \"imageQuery\": \"2-5 word photo search, only for image_card\" } ] }",
+    "Shape: { \"script\": \"full caption text, plain sentences\", \"scenes\": [ { \"kind\": \"speaker\" | \"image_card\" | \"video_clip\", \"headline\": \"short line, max 8 words\", \"subhead\": \"optional short line\", \"imageQuery\": \"2-5 word photo search, only for image_card\", \"videoStartSec\": number, \"videoEndSec\": number } ] }",
     `The video is ${durationSec.toFixed(1)} seconds long; plan 1-5 scenes that split the time evenly.`,
+    hasVideo
+      ? `The user uploaded their own raw video, and the reel MUST open and close on their real footage: the FIRST scene is kind video_clip (a trim from the start of the raw video, 0 to about 15-20% of the length) and the LAST scene is kind video_clip (a trim ending at the full video length, about the last 15%). Middle scenes are speaker or image_card (motion graphics). video_clip scenes need videoStartSec and videoEndSec in seconds, inside [0, ${durationSec.toFixed(1)}].`
+      : "There is no raw video: use only speaker and image_card kinds — never video_clip.",
     "Use 1-3 image_card scenes when a photo would help the message; the rest speaker. imageQuery must describe a real photo (e.g. \"parent reading to child\").",
     "The script is what the video says, word for word — write it in the user's voice, matching their prompt. Headlines are the on-screen lines, short and punchy.",
     "A reference video/URL, if any, is style reference only — do not extract style, colours or fonts from it.",
+    styleNote ? `Style reference summary — the reel should follow this look and rhythm: ${styleNote}` : null,
     `User prompt: ${prompt}`,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60000);
   try {
@@ -113,7 +132,7 @@ async function planWithGemini(prompt, durationSec) {
     try { parsed = JSON.parse(text); } catch {
       console.warn("[planner] Gemini returned non-JSON — falling back to simple plan"); return null;
     }
-    const plan = validatePlan(parsed);
+    const plan = validatePlan(parsed, durationSec, hasVideo);
     if (!plan) { console.warn("[planner] Gemini plan failed validation — falling back to simple plan"); return null; }
     return plan;
   } catch (e) {
@@ -121,6 +140,218 @@ async function planWithGemini(prompt, durationSec) {
     return null;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+
+// --- Slice 3: style extraction from an uploaded reference video --------
+// Style only, never copy: TOKENS (colours, fonts, caption look, pacing)
+// are extracted from 6 sampled frames via Gemini vision; the reference's
+// footage, logos, faces and music are never reused. A pasted URL is never
+// downloaded or analysed. Any failure falls back to the preset — the
+// build never fails because extraction failed.
+// Test hook: REEL_STYLE_SHIM=<path to a {dna, summary} JSON file> skips
+// the Gemini call and validates the canned response instead, so the full
+// server path can be tested without a key. Off unless the env var is set.
+const SAFE_FONTS = new Set(["Inter", "Georgia", "Courier New", "Arial", "JetBrains Mono", "system-ui", "sans-serif", "serif", "monospace"]);
+function sanitizeFont(value, fallback) {
+  if (typeof value !== "string") return fallback;
+  const v = value.trim();
+  if (SAFE_FONTS.has(v)) return v;
+  const lower = v.toLowerCase();
+  if (lower.includes("mono") || lower.includes("courier") || lower.includes("jetbrains")) return "Courier New";
+  if (lower.includes("serif") || lower.includes("georgia")) return "Georgia";
+  return fallback;
+}
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+function isHex(v) { return typeof v === "string" && HEX6.test(v); }
+function clampNum(v, lo, hi, dflt) {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : dflt;
+  return Math.min(hi, Math.max(lo, n));
+}
+function clampInt(v, lo, hi, dflt) { return Math.round(clampNum(v, lo, hi, dflt)); }
+
+// Strict validation + sanitization of an extracted StyleDNA. Accepts
+// { dna, summary } or a bare DNA object. Required groups must be present
+// and structurally sound; individual values are clamped / defaulted.
+// Returns { dna, summary } or null.
+function validateStyleDNA(obj) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const raw = obj.dna ?? obj;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const summary = typeof obj.summary === "string" && obj.summary.trim()
+    ? obj.summary.trim().slice(0, 300)
+    : null;
+  // Palette — every required colour must be a valid #RRGGBB.
+  const p = raw.palette;
+  if (!p || typeof p !== "object") return null;
+  for (const k of ["background", "text", "mutedText", "accent", "hairline"]) {
+    if (!isHex(p[k])) return null;
+  }
+  if (!Array.isArray(p.accentGradient) || p.accentGradient.length < 2 || p.accentGradient.length > 3 || !p.accentGradient.every(isHex)) return null;
+  // Typography — fonts must come from the safe list the renderer can use.
+  const t = raw.typography;
+  if (!t || typeof t !== "object") return null;
+  // Caption style.
+  const c = raw.captionStyle;
+  if (!c || typeof c !== "object") return null;
+  if (!["bottom", "middle", "top"].includes(c.position)) return null;
+  if (!isHex(c.wordHighlight)) return null;
+  // Speaker framing.
+  const sf = raw.speakerFraming;
+  if (!sf || typeof sf !== "object") return null;
+  if (!["rounded_card", "cutout", "split_screen", "overlay"].includes(sf.kind)) return null;
+  // Background engine.
+  const be = raw.backgroundEngine;
+  if (!be || typeof be !== "object") return null;
+  if (!["radial_glow_dither", "grain", "torn_paper", "flat"].includes(be.kind)) return null;
+  if (be.glowColor !== undefined && !isHex(be.glowColor)) return null;
+  // Motion profile.
+  const mp = raw.motionProfile;
+  if (!mp || typeof mp !== "object") return null;
+  const dna = {
+    version: 1,
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : "Reference Style",
+    palette: {
+      background: p.background,
+      surface: isHex(p.surface) ? p.surface : p.background,
+      text: p.text,
+      mutedText: p.mutedText,
+      accent: p.accent,
+      accentGradient: p.accentGradient,
+      hairline: p.hairline,
+      highlight: isHex(p.highlight) ? p.highlight : p.accent,
+      danger: isHex(p.danger) ? p.danger : "#FF5555",
+    },
+    typography: {
+      headlineFont: sanitizeFont(t.headlineFont, "Inter"),
+      bodyFont: sanitizeFont(t.bodyFont, "Inter"),
+      monoFont: sanitizeFont(t.monoFont, "Courier New"),
+      headlineWeight: clampInt(t.headlineWeight, 400, 900, 800),
+      bodyWeight: clampInt(t.bodyWeight, 400, 700, 500),
+      letterSpacing: clampNum(t.letterSpacing, -0.1, 0.1, -0.02),
+    },
+    captionStyle: {
+      position: c.position,
+      fontSize: clampInt(c.fontSize, 24, 96, 56),
+      safeZonePx: {
+        top: clampInt(c.safeZonePx?.top, 0, 400, 80),
+        bottom: clampInt(c.safeZonePx?.bottom, 0, 400, 140),
+        left: clampInt(c.safeZonePx?.left, 0, 400, 48),
+        right: clampInt(c.safeZonePx?.right, 0, 400, 48),
+      },
+      scrim: typeof c.scrim === "boolean" ? c.scrim : true,
+      wordHighlight: c.wordHighlight,
+      maxWordsPerLine: clampInt(c.maxWordsPerLine, 1, 6, 3),
+    },
+    speakerFraming: {
+      kind: sf.kind,
+      borderRadius: clampInt(sf.borderRadius, 0, 64, 28),
+      borderWidth: clampInt(sf.borderWidth, 0, 4, 1),
+      rimLight: typeof sf.rimLight === "boolean" ? sf.rimLight : true,
+    },
+    backgroundEngine: {
+      kind: be.kind,
+      glowColor: isHex(be.glowColor) ? be.glowColor : p.accent,
+      glowOpacity: clampNum(be.glowOpacity, 0, 1, 0.55),
+      dither: clampNum(be.dither, 0, 0.2, 0.04),
+      grain: clampNum(be.grain, 0, 0.2, 0),
+    },
+    motionProfile: {
+      springDamping: clampNum(mp.springDamping, 5, 200, 100),
+      springStiffness: clampNum(mp.springStiffness, 50, 500, 200),
+      avgShotSeconds: clampNum(mp.avgShotSeconds, 0.5, 10, 2.4),
+      specularSweep: typeof mp.specularSweep === "boolean" ? mp.specularSweep : true,
+      underlineReveal: typeof mp.underlineReveal === "boolean" ? mp.underlineReveal : true,
+    },
+    sfxVibe: ["tech", "soft", "editorial", "none"].includes(raw.sfxVibe) ? raw.sfxVibe : "tech",
+    source: {
+      kind: "reference_upload",
+      extractedAt: new Date().toISOString(),
+      notes: summary || "Extracted from an uploaded reference video.",
+    },
+  };
+  return { dna, summary };
+}
+
+// Sample 6 frames from the reference video and ask Gemini vision to
+// describe ONLY its visual style as StyleDNA JSON. Returns
+// { dna, summary } or null on ANY failure — the caller falls back to
+// the preset. Never throws, never logs the key.
+async function extractStyleFromReference(refPath) {
+  const key = geminiKey();
+  if (!key && !process.env.REEL_STYLE_SHIM) return null;
+  const probe = await runCmd("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", refPath]);
+  let durationSec = 0;
+  try { durationSec = parseFloat(JSON.parse(probe.stdout).format?.duration || 0); } catch { /* fall through */ }
+  if (!(durationSec > 0)) {
+    console.warn("[style] could not probe reference duration — using preset");
+    return null;
+  }
+  const tmpDir = mkdtempSync(join(tmpdir(), "reel-style-"));
+  try {
+    const frames = [];
+    for (let i = 0; i < 6; i++) {
+      const t = durationSec * (i + 0.5) / 6;
+      const out = join(tmpDir, `frame-${i}.jpg`);
+      const r = await runCmd("ffmpeg", ["-y", "-ss", t.toFixed(2), "-i", refPath, "-frames:v", "1", "-vf", "scale=640:-1", "-q:v", "3", out]);
+      if (r.code !== 0 || !existsSync(out)) {
+        console.warn(`[style] frame ${i} sampling failed — using preset`);
+        return null;
+      }
+      frames.push(readFileSync(out).toString("base64"));
+    }
+    // Test hook: canned extraction, validated through the same path.
+    if (process.env.REEL_STYLE_SHIM) {
+      try {
+        const shim = JSON.parse(readFileSync(process.env.REEL_STYLE_SHIM, "utf8"));
+        const validated = validateStyleDNA(shim);
+        if (!validated) { console.warn("[style] shimmed DNA failed validation — using preset"); return null; }
+        console.warn("[style] using shimmed extraction (test only)");
+        return validated;
+      } catch (e) {
+        console.warn(`[style] could not read shim (${e.message}) — using preset`);
+        return null;
+      }
+    }
+    const instruction = [
+      "You analyse the visual STYLE of a video from 6 sampled frames. Return STRICT JSON only, no markdown, no explanation.",
+      "Describe ONLY the visual style — colours, fonts, caption treatment, background treatment, pacing. Do NOT describe people, faces, logos, brands, or content.",
+      "Shape: { \"dna\": { \"version\": 1, \"name\": \"short style name\", \"palette\": { \"background\": \"#RRGGBB\", \"surface\": \"#RRGGBB\", \"text\": \"#RRGGBB\", \"mutedText\": \"#RRGGBB\", \"accent\": \"#RRGGBB\", \"accentGradient\": [\"#RRGGBB\", \"#RRGGBB\"], \"hairline\": \"#RRGGBB\", \"highlight\": \"#RRGGBB\" }, \"typography\": { \"headlineFont\": \"font name\", \"bodyFont\": \"font name\", \"monoFont\": \"font name\", \"headlineWeight\": 800, \"bodyWeight\": 500 }, \"captionStyle\": { \"position\": \"bottom\" | \"middle\" | \"top\", \"fontSize\": 56, \"safeZonePx\": { \"top\": 80, \"bottom\": 140, \"left\": 48, \"right\": 48 }, \"scrim\": true, \"wordHighlight\": \"#RRGGBB\", \"maxWordsPerLine\": 3 }, \"speakerFraming\": { \"kind\": \"rounded_card\" | \"cutout\" | \"split_screen\" | \"overlay\", \"borderRadius\": 28, \"rimLight\": true }, \"backgroundEngine\": { \"kind\": \"radial_glow_dither\" | \"grain\" | \"torn_paper\" | \"flat\", \"glowColor\": \"#RRGGBB\" }, \"motionProfile\": { \"springDamping\": 100, \"springStiffness\": 200, \"avgShotSeconds\": 2.4 } }, \"summary\": \"2-3 line summary: dominant colours, caption look (pill vs plain text and its colours), and pacing (avg shot length, cut style)\" }",
+      "Fonts must come from this safe list only: Inter, Georgia, Courier New, Arial, JetBrains Mono. Pick the closest feel — e.g. bold condensed headlines → Inter, editorial serif → Georgia, terminal/mono → Courier New.",
+      "Colours must be exact #RRGGBB values sampled from the frames. accent is the single most distinctive colour; background is the dominant backdrop colour.",
+    ].join("\n");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 90000);
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
+          contents: [{ role: "user", parts: [{ text: instruction }, ...frames.map((b64) => ({ inlineData: { mimeType: "image/jpeg", data: b64 } }))] }],
+        }),
+        signal: ctrl.signal,
+      });
+      if (!r.ok) { console.warn(`[style] Gemini HTTP ${r.status} — using preset`); return null; }
+      const data = await r.json();
+      const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("");
+      if (!text.trim()) { console.warn("[style] Gemini returned empty text — using preset"); return null; }
+      let parsed;
+      try { parsed = JSON.parse(text); } catch {
+        console.warn("[style] Gemini returned non-JSON — using preset"); return null;
+      }
+      const validated = validateStyleDNA(parsed);
+      if (!validated) { console.warn("[style] extracted DNA failed validation — using preset"); return null; }
+      return validated;
+    } catch (e) {
+      console.warn(`[style] Gemini call failed (${e.name === "AbortError" ? "timeout" : String(e.message).split("\n")[0]}) — using preset`);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  } finally {
+    try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
   }
 }
 
@@ -332,12 +563,24 @@ async function startRenderJob(timelineId, style) {
     if (job.log.length > 400) job.log = job.log.slice(-400);
     try { writeFileSync(logPath, job.log.join("\n") + "\n"); } catch { /* best effort */ }
   };
-  // Build the --props file: { styleDNA, timeline } from the preset + timeline.
+  // Build the --props file: { styleDNA, timeline }. An extracted
+  // reference StyleDNA (out/<id>.style-dna.json, Slice 3) wins over the
+  // preset; if it is missing or unreadable, fall back to the preset.
   try {
     const timeline = JSON.parse(readFileSync(timelinePath, "utf8"));
-    const presetPath = join(PRESETS_DIR, `${style}.json`);
-    if (!existsSync(presetPath)) throw new Error(`Unknown preset: ${style}`);
-    const styleDNA = JSON.parse(readFileSync(presetPath, "utf8"));
+    const extractedPath = join(OUT_DIR, `${timelineId}.style-dna.json`);
+    let styleDNA = null;
+    if (existsSync(extractedPath)) {
+      try {
+        styleDNA = JSON.parse(readFileSync(extractedPath, "utf8"));
+        pushLog("[render] using extracted reference StyleDNA");
+      } catch { styleDNA = null; }
+    }
+    if (!styleDNA) {
+      const presetPath = join(PRESETS_DIR, `${style}.json`);
+      if (!existsSync(presetPath)) throw new Error(`Unknown preset: ${style}`);
+      styleDNA = JSON.parse(readFileSync(presetPath, "utf8"));
+    }
     writeFileSync(propsPath, JSON.stringify({ styleDNA, timeline }));
   } catch (e) {
     job.status = "failed";
@@ -493,6 +736,20 @@ const server = http.createServer(async (req, res) => {
         }
         videoPath = clipPath;
       }
+      // Slice 2 — make the raw video available to the renderer: copy it
+      // into Remotion's public/ so video_clip scenes can play it via
+      // staticFile. Image-only input has no raw video: no copy, and no
+      // video_clip scene may be emitted (the planner + build-timeline
+      // both enforce that).
+      let videoFile = null;
+      if (firstVideo) {
+        const ext = extname(firstVideo.filename || "").toLowerCase();
+        if (![".mp4", ".mov", ".webm", ".mkv"].includes(ext)) {
+          return sendJson(res, 400, { error: `Video must be .mp4/.mov/.webm/.mkv, got: ${firstVideo.filename}` });
+        }
+        videoFile = `raw-${id}${ext}`;
+        copyFileSync(firstVideo.savedPath, join(REMOTION_PUBLIC, videoFile));
+      }
       // Voiceover: first audio asset, converted to 48kHz stereo MP3 in
       // Remotion's public/ so staticFile() can play it in the render.
       let audioFile = null;
@@ -511,13 +768,14 @@ const server = http.createServer(async (req, res) => {
       // Box 2 style reference: an uploaded video file wins over a pasted URL.
       // A URL is only ever stored — never downloaded (ToS risk, see SAAS-SPEC).
       let reference = null;
+      let refPath = null;
       const refFile = files.get("reference");
       if (refFile && refFile.data.length) {
         const ext = extname(refFile.filename || "").toLowerCase();
         if (![".mp4", ".mov", ".webm", ".mkv"].includes(ext)) {
           return sendJson(res, 400, { error: `Reference must be a video file (.mp4/.mov/.webm/.mkv), got: ${refFile.filename}` });
         }
-        const refPath = join(UPLOADS_DIR, `${id}-reference-${safeName(refFile.filename)}`);
+        refPath = join(UPLOADS_DIR, `${id}-reference-${safeName(refFile.filename)}`);
         writeFileSync(refPath, refFile.data);
         reference = { type: "file", filename: refFile.filename, savedAs: basename(refPath) };
       } else {
@@ -528,6 +786,27 @@ const server = http.createServer(async (req, res) => {
           }
           reference = { type: "url", url: refUrl };
         }
+      }
+      // Slice 3 — style extraction from an uploaded reference video
+      // (best effort, never fails the build). A pasted URL is stored only
+      // and never analysed; no reference → preset. The extracted DNA is
+      // written to out/<id>.style-dna.json after the timeline builds, and
+      // the render prefers it over the preset.
+      let styleMode = "preset";
+      let styleSummary = null;
+      let styleNote = null;
+      let extractedDna = null;
+      if (reference?.type === "file" && refPath) {
+        const extracted = await extractStyleFromReference(refPath);
+        if (extracted) {
+          styleMode = "reference";
+          styleSummary = extracted.summary;
+          extractedDna = extracted.dna;
+        } else {
+          styleNote = "The reference video could not be analysed — using the default style.";
+        }
+      } else if (reference?.type === "url") {
+        styleNote = "Reference URL is stored only — its style was not analysed.";
       }
       // The new UI sends no elements: the build script gets an empty
       // elements object and the prompt as the script.
@@ -544,7 +823,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const probe = await runCmd("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", videoPath]);
         const durationSec = probe.code === 0 ? parseFloat(JSON.parse(probe.stdout).format?.duration || 0) : 0;
-        if (durationSec > 0) plan = await planWithGemini(prompt, durationSec);
+        if (durationSec > 0) plan = await planWithGemini(prompt, durationSec, Boolean(firstVideo), styleSummary);
       } catch (e) {
         console.warn(`[planner] duration probe failed (${e.message}) — falling back to simple plan`);
       }
@@ -556,11 +835,22 @@ const server = http.createServer(async (req, res) => {
         "--script", scriptPath,
       ];
       if (plan) {
-        // Fetch photos for image_card scenes; a scene whose photo fails
-        // downgrades to speaker (headline kept) — never fails the build.
+        // Wire video_clip scenes to the public/ copy of the raw video;
+        // a scene whose clip is missing downgrades to speaker (headline
+        // kept) — never fails the build. Fetch photos for image_card
+        // scenes; a scene whose photo fails downgrades the same way.
         let imgN = 0;
         for (let si = 0; si < plan.scenes.length; si++) {
           const scene = plan.scenes[si];
+          if (scene.kind === "video_clip") {
+            if (videoFile) scene.videoSrc = videoFile;
+            else {
+              scene.kind = "speaker";
+              delete scene.videoStartSec;
+              delete scene.videoEndSec;
+            }
+            continue;
+          }
           if (scene.kind !== "image_card") continue;
           imgN += 1;
           const query = scene.imageQuery;
@@ -582,6 +872,7 @@ const server = http.createServer(async (req, res) => {
       } else {
         buildArgs.push("--simple");
       }
+      if (videoFile) buildArgs.push("--video-file", videoFile);
       buildArgs.push("--out", outPath);
       const result = await runNode(buildArgs);
       if (result.code !== 0 || !existsSync(outPath)) {
@@ -590,21 +881,27 @@ const server = http.createServer(async (req, res) => {
       const timeline = JSON.parse(readFileSync(outPath, "utf8"));
       let meta = null;
       try { meta = JSON.parse(readFileSync(`${outPath}.meta.json`, "utf8")); } catch { /* meta is best effort */ }
-      // Persist prompt + reference + audioFile + assets + planner + plan +
-      // images on the timeline itself, so the props file built at render
-      // time carries them too.
+      // Persist prompt + reference + audioFile + videoFile + assets +
+      // planner + plan + images on the timeline itself, so the props
+      // file built at render time carries them too.
       timeline.prompt = prompt;
       if (reference) timeline.reference = reference;
       if (audioFile) timeline.audioFile = audioFile;
+      if (videoFile) timeline.videoFile = videoFile;
+      if (styleMode === "reference" && extractedDna) {
+        writeFileSync(join(OUT_DIR, `${id}.style-dna.json`), JSON.stringify(extractedDna, null, 2));
+        timeline.styleDNAId = "reference";
+      }
       timeline.assets = savedAssets.map(({ name, kind, size, used }) => ({ name, kind, size, used }));
       timeline.planner = planner;
       if (plan) timeline.plan = plan;
       if (images.length) timeline.images = images;
       writeFileSync(outPath, JSON.stringify(timeline, null, 2));
       return sendJson(res, 200, {
-        id, timeline, meta, prompt, reference, audioFile,
+        id, timeline, meta, prompt, reference, audioFile, videoFile,
         assets: timeline.assets,
         planner, plan, images,
+        style: styleMode, styleSummary, styleNote,
         timelineUrl: `/out/${id}.timeline.json`,
         log: (result.stdout + result.stderr).slice(-2000),
       });

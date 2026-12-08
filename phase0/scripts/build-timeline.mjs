@@ -8,12 +8,20 @@
 // of the fixed 6 example scenes — up to 5 prompt lines/sentences, each
 // one "speaker" scene, duration split evenly. Used by the new simple UI;
 // the CLI and the old examples still use the fixed path.
+// With --video-file <name> (a file in Remotion's public/, passed by the
+// server when a raw video was uploaded), the FIRST scene is a video_clip
+// hook (first 20% of the timeline) and the LAST scene a video_clip outro
+// (last 15%), middle scenes stay speaker. No raw video → all speaker.
 //
 // --plan <json>: scenes come from a Gemini plan (Slice 1) —
-// { script, scenes: [{ kind: speaker|image_card, headline, subhead?,
-//   imageQuery?, imageSrc? }] }. Captions come from plan.script; frames
-// split evenly. The server passes --plan when the planner succeeded,
-// --simple otherwise; an invalid plan file exits non-zero.
+// { script, scenes: [{ kind: speaker|image_card|video_clip, headline,
+//   subhead?, imageQuery?, imageSrc?, videoStartSec?, videoEndSec? }] }.
+// video_clip scenes play trims of the raw video (hook = first scene,
+// outro = last scene); their trims are normalized to exactly fill their
+// scene so the clip never freezes mid-scene. Captions come from
+// plan.script; frames split evenly. The server passes --plan when the
+// planner succeeded, --simple otherwise; an invalid plan file exits
+// non-zero.
 //
 // Transcription — HONESTY RULE:
 //   * If faster-whisper is installed, it is used and word timestamps are real.
@@ -23,7 +31,9 @@
 //     <out>.meta.json with { transcriptionSource, estimated: true }.
 //     Never present estimated captions as a real transcript.
 // Phase 0 does NOT do: voice cloning, multi-reference merge, cloud render.
-// The raw video's audio is NOT wired into the render yet (see README).
+// Slice 2 — video_clip scenes DO play the raw video's own audio, but only
+// when no voiceover was uploaded (a voiceover mutes the clips; the
+// composition's <Audio> track is the only audio then).
 import { execFileSync, execSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -74,41 +84,99 @@ function splitPromptLines(scriptText) {
   }
   return segments;
 }
-function buildSimpleScenes(scriptText, durationFrames) {
+function buildSimpleScenes(scriptText, durationFrames, video) {
   const segments = splitPromptLines(scriptText);
   const lines = segments.length ? segments : [String(scriptText || "").trim() || "Untitled reel"];
   const n = lines.length;
-  const scenes = lines.map((line, i) => ({
-    id: `s${i + 1}-simple`,
+  const speakerScene = (line, id, startFrame, endFrame) => ({
+    id,
     beat: "custom",
     kind: "speaker",
-    startFrame: Math.round((i * durationFrames) / n),
-    endFrame: Math.round(((i + 1) * durationFrames) / n),
+    startFrame,
+    endFrame,
     props: { headline: line, subhead: "" },
     audio: { source: "camera", tempo: 1 },
-    sfx: [{ kind: "pop", frame: Math.round((i * durationFrames) / n) }],
-  }));
-  scenes[scenes.length - 1].endFrame = durationFrames; // exact end
+    sfx: [{ kind: "pop", frame: startFrame }],
+  });
+  if (!video) {
+    // No raw video: today's behaviour, unchanged — all speaker scenes.
+    const scenes = lines.map((line, i) => speakerScene(line, `s${i + 1}-simple`,
+      Math.round((i * durationFrames) / n), Math.round(((i + 1) * durationFrames) / n)));
+    scenes[scenes.length - 1].endFrame = durationFrames; // exact end
+    return scenes;
+  }
+  // With a raw video: FIRST scene = hook video_clip (first 20% of the
+  // timeline, trim 0 → 20% of the video), LAST scene = outro video_clip
+  // (last 15%, trim 85% → 100%), middle = speaker scenes from the
+  // prompt lines. With 1 line it is the middle speaker; with 2+ lines
+  // the first/last lines are the hook/outro headlines.
+  const targetSec = durationFrames / 30;
+  const hookEnd = Math.round(durationFrames * 0.20);
+  const outroStart = Math.round(durationFrames * 0.85);
+  const clipScene = (id, beat, startFrame, endFrame, startSec, endSec, headline) => ({
+    id,
+    beat,
+    kind: "video_clip",
+    startFrame,
+    endFrame,
+    props: { headline, subhead: "", videoSrc: video.file, videoStartSec: +startSec.toFixed(3), videoEndSec: +endSec.toFixed(3) },
+    audio: { source: "camera", tempo: 1 },
+    sfx: [{ kind: "whoosh", frame: startFrame }],
+  });
+  const middle = lines.length >= 2 ? lines.slice(1, -1) : lines;
+  const scenes = [clipScene("s1-hook-clip", "hook", 0, hookEnd, 0, 0.20 * targetSec, lines[0])];
+  const m = middle.length;
+  middle.forEach((line, i) => {
+    scenes.push(speakerScene(line, `s${scenes.length + 1}-simple`,
+      Math.round(hookEnd + ((outroStart - hookEnd) * i) / m),
+      Math.round(hookEnd + ((outroStart - hookEnd) * (i + 1)) / m)));
+  });
+  scenes.push(clipScene(`s${scenes.length + 1}-outro-clip`, "cta", outroStart, durationFrames, 0.85 * targetSec, targetSec, lines[lines.length - 1]));
   return scenes;
 }
 
-// --plan: scenes from a Gemini plan. 1–5 scenes, speaker or image_card,
-// each with a headline; image_card may carry imageSrc (a file in
-// Remotion's public/, set by the server after downloading the photo).
-// Frames split evenly; title = first scene's headline.
-function buildPlanScenes(plan, durationFrames) {
+// --plan: scenes from a Gemini plan. 1–5 scenes, speaker, image_card or
+// video_clip, each with a headline; image_card may carry imageSrc (a file
+// in Remotion's public/, set by the server after downloading the photo);
+// video_clip carries videoSrc + videoStartSec/videoEndSec (seconds into
+// the raw video, set by the server from the public/ copy). Frames split
+// evenly; title = first scene's headline.
+// A video_clip trim is normalized to exactly fill its scene: clamped
+// into [0, video duration], then forced to the scene length (extend or
+// shift as needed). A trim shorter than its scene would freeze the clip
+// at endAt mid-scene; a longer one would be cut off by the scene change.
+function buildPlanScenes(plan, durationFrames, video) {
   const n = plan.scenes.length;
-  const scenes = plan.scenes.map((s, i) => ({
-    id: `s${i + 1}-plan`,
-    beat: "custom",
-    kind: s.kind,
-    startFrame: Math.round((i * durationFrames) / n),
-    endFrame: Math.round(((i + 1) * durationFrames) / n),
-    props: { headline: s.headline, subhead: s.subhead || "", ...(s.imageSrc ? { imageSrc: s.imageSrc } : {}) },
-    audio: { source: "camera", tempo: 1 },
-    sfx: [{ kind: "pop", frame: Math.round((i * durationFrames) / n) }],
-  }));
-  scenes[scenes.length - 1].endFrame = durationFrames; // exact end
+  const durationSec = video?.durationSec ?? durationFrames / 30;
+  const scenes = plan.scenes.map((s, i) => {
+    const startFrame = Math.round((i * durationFrames) / n);
+    const endFrame = i === n - 1 ? durationFrames : Math.round(((i + 1) * durationFrames) / n);
+    const props = { headline: s.headline, subhead: s.subhead || "" };
+    if (s.kind === "image_card" && s.imageSrc) props.imageSrc = s.imageSrc;
+    if (s.kind === "video_clip") {
+      const sceneLenSec = (endFrame - startFrame) / 30;
+      let start = Math.min(Math.max(s.videoStartSec ?? 0, 0), durationSec);
+      let end = Math.min(Math.max(s.videoEndSec ?? durationSec, start + 0.1), durationSec);
+      if (end - start > sceneLenSec) end = start + sceneLenSec;
+      if (end - start < sceneLenSec) {
+        end = Math.min(start + sceneLenSec, durationSec);
+        if (end - start < sceneLenSec) start = Math.max(0, durationSec - sceneLenSec);
+      }
+      props.videoSrc = s.videoSrc || video?.file || "";
+      props.videoStartSec = +start.toFixed(3);
+      props.videoEndSec = +end.toFixed(3);
+    }
+    return {
+      id: `s${i + 1}-plan`,
+      beat: "custom",
+      kind: s.kind,
+      startFrame,
+      endFrame,
+      props,
+      audio: { source: "camera", tempo: 1 },
+      sfx: [{ kind: "pop", frame: startFrame }],
+    };
+  });
   return scenes;
 }
 
@@ -148,6 +216,7 @@ function main() {
   const style = arg("--style", true);
   const scriptPath = arg("--script");
   const planPath = arg("--plan");
+  const videoFile = arg("--video-file"); // public/ filename of the raw video copy (server sets it); unset = image-only input
   const out = arg("--out", true);
   if (!existsSync(video)) { console.error(`Video not found: ${video}`); process.exit(2); }
   if (!existsSync(elementsPath)) { console.error(`Elements not found: ${elementsPath}`); process.exit(2); }
@@ -177,13 +246,21 @@ function main() {
       && typeof plan.script === "string" && plan.script.trim()
       && Array.isArray(plan.scenes) && plan.scenes.length >= 1 && plan.scenes.length <= 5
       && plan.scenes.every((s) => s && typeof s === "object"
-        && (s.kind === "speaker" || s.kind === "image_card")
+        && (s.kind === "speaker" || s.kind === "image_card" || s.kind === "video_clip")
         && typeof s.headline === "string" && s.headline.trim() && s.headline.length <= 200
         && (s.subhead === undefined || typeof s.subhead === "string")
         && (s.kind !== "image_card" || typeof s.imageQuery === "string")
-        && (s.imageSrc === undefined || typeof s.imageSrc === "string"));
+        && (s.imageSrc === undefined || typeof s.imageSrc === "string")
+        && (s.kind !== "video_clip" || (
+          typeof s.videoStartSec === "number" && typeof s.videoEndSec === "number"
+          && s.videoStartSec >= 0 && s.videoEndSec > s.videoStartSec && s.videoEndSec <= videoDuration))
+        && (s.videoSrc === undefined || typeof s.videoSrc === "string"));
     if (!ok) {
-      console.error(`Invalid plan shape in ${planPath}: need { script (non-empty), scenes[1..5] of { kind: speaker|image_card, headline (non-empty), subhead?, imageQuery? (image_card), imageSrc? } }`);
+      console.error(`Invalid plan shape in ${planPath}: need { script (non-empty), scenes[1..5] of { kind: speaker|image_card|video_clip, headline (non-empty), subhead?, imageQuery? (image_card), imageSrc?, videoStartSec/videoEndSec (video_clip, seconds in [0, ${videoDuration}]) } }`);
+      process.exit(2);
+    }
+    if (plan.scenes.some((s) => s.kind === "video_clip") && !videoFile) {
+      console.error(`Plan in ${planPath} has video_clip scenes but no --video-file was passed — a video_clip needs the raw video copy in public/.`);
       process.exit(2);
     }
   }
@@ -252,8 +329,9 @@ function main() {
   // The script text (the prompt, in simple mode) is the source of the
   // simple scenes' headlines and of the estimated captions.
   const simpleScriptText = scriptPath && existsSync(scriptPath) ? readFileSync(scriptPath, "utf8") : "";
-  const simpleScenes = simple ? buildSimpleScenes(simpleScriptText, durationFrames) : null;
-  const planScenes = plan ? buildPlanScenes(plan, durationFrames) : null;
+  const videoOpt = videoFile ? { file: videoFile, durationSec: videoDuration } : null;
+  const simpleScenes = simple ? buildSimpleScenes(simpleScriptText, durationFrames, videoOpt) : null;
+  const planScenes = plan ? buildPlanScenes(plan, durationFrames, videoOpt) : null;
   const fixedScenes = [
       { id: "s1-hook", beat: "hook", kind: "speaker", startFrame: f0, endFrame: f1, props: { headline: hook.headline || "", subhead: hook.subhead || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "whoosh", frame: f0 }] },
       { id: "s2-product", beat: "product", kind: "browser_product_card", startFrame: f1, endFrame: f2, props: { url: product.url || "", title: product.title || "", statPills: product.statPills || [], ctaLabel: product.ctaLabel || "" }, audio: { source: "camera", tempo: 1 }, sfx: [{ kind: "pop", frame: f1 }] },
@@ -276,6 +354,11 @@ function main() {
     height: 1920,
     styleDNAId: styleDNA.name,
     durationFrames,
+    // The raw video this timeline was built from (ffprobe). durationSec
+    // is the FULL video length; the timeline is capped at 27s. The
+    // component reads this for video_clip trims; the server also copies
+    // the file to public/ as timeline.videoFile.
+    video: { durationSec: videoDuration, sourceFps, width: vStream.width, height: vStream.height, hasAudio: Boolean(aStream) },
     scenes: plan ? planScenes : simple ? simpleScenes : fixedScenes,
     captions,
     exports: [{ aspect: "9:16", width: 1080, height: 1920, codec: "h264", pixelFormat: "yuv420p" }],
