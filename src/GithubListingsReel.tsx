@@ -10,7 +10,7 @@
 // use requires a Remotion company licenseKey at render time.
 
 import React from "react";
-import { AbsoluteFill, Audio, Img, OffthreadVideo, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Audio, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import type { ReelInputProps, Scene, StyleDNA } from "./types";
 
 // ---------------------------------------------------------------------------
@@ -75,7 +75,7 @@ function WordTimedCaptions({ styleDNA: dna, timeline }: Pick<ReelInputProps, "st
 // Scene dispatch. Each card reads StyleDNA for look, scene.props for content.
 // Add a new card type here; never add a new hard-coded scene in the timeline.
 // ---------------------------------------------------------------------------
-function SceneCard({ scene, dna, muted }: { scene: Scene; dna: StyleDNA; muted: boolean }) {
+function SceneCard({ scene, dna }: { scene: Scene; dna: StyleDNA }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const local = Math.max(0, frame - (scene.startFrame ?? 0));
@@ -142,9 +142,16 @@ function SceneCard({ scene, dna, muted }: { scene: Scene; dna: StyleDNA; muted: 
       );
     }
     case "video_clip": {
-      // Real footage: a trim of the user's raw video, full-bleed.
-      // Defensive: no videoSrc → speaker card with the headline.
-      if (!p.videoSrc) {
+      // Slice 4 — real footage as ffmpeg-extracted JPEG frames, NOT
+      // <OffthreadVideo>: Remotion's compositor binary needs glibc
+      // 2.35 and the VPS has 2.34, so any render containing a video
+      // element dies at frame 0/1. The server extracts each clip's
+      // frames (1080x1920, 30fps, frame-%06d.jpg) into public/frameDir
+      // and the matching audio into audioSrc before the render; this
+      // case just plays frame-by-frame. The frame index is clamped so
+      // a short sequence freezes on its last frame instead of breaking.
+      // Defensive: no frameDir/frameCount → speaker card (old timeline).
+      if (!p.frameDir || !p.frameCount) {
         return (
           <div style={{ ...card, textAlign: "center" }}>
             <h1 style={{ fontFamily: dna.typography.headlineFont, fontSize: 64 }}>{p.headline}</h1>
@@ -152,22 +159,8 @@ function SceneCard({ scene, dna, muted }: { scene: Scene; dna: StyleDNA; muted: 
           </div>
         );
       }
-      // startFrom/endAt are COMPOSITION-fps frames (Remotion seeks by
-      // currentTime = frame / composition fps). Trims are stored as
-      // seconds in props; the source video's own fps does NOT enter
-      // this conversion.
-      // The <Sequence> wrapper is REQUIRED, not cosmetic: Remotion
-      // implements startFrom/endAt by shifting the clip into a
-      // Sequence from={-startFrom}, so the trimmed video is only
-      // mounted during composition frames [0, endAt - startFrom).
-      // Without this wrapper a clip whose trim starts mid-timeline
-      // (e.g. the outro at 689–810) is never mounted while its scene
-      // is active and renders black + silent — verified 2026-12-07
-      // (hook at 0–162 worked, outro at 689–810 was black, -91 dB).
-      // Wrapping in <Sequence from={scene.startFrame}> re-anchors the
-      // trim so media time == composition time inside the scene.
-      const startFrom = Math.max(0, Math.round((p.videoStartSec ?? 0) * fps));
-      const endAt = Math.max(startFrom + 1, Math.round((p.videoEndSec ?? 0) * fps));
+      const frameIdx = Math.min(Math.max(0, local), p.frameCount - 1);
+      const frameName = `frame-${String(frameIdx + 1).padStart(6, "0")}.jpg`;
       return (
         <div
           style={{
@@ -181,16 +174,16 @@ function SceneCard({ scene, dna, muted }: { scene: Scene; dna: StyleDNA; muted: 
           }}
         >
           <Sequence from={scene.startFrame ?? 0} durationInFrames={(scene.endFrame ?? 0) - (scene.startFrame ?? 0)}>
-            <OffthreadVideo
-              src={staticFile(p.videoSrc)}
-              startFrom={startFrom}
-              endAt={endAt}
-              // Voiceover present → mute the clip. No voiceover → the raw
-              // video's own sound plays.
-              volume={muted ? 0 : 1}
+            <Img
+              src={staticFile(`${p.frameDir}/${frameName}`)}
               // objectFit cover = uniform scaling only, never stretched.
               style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
             />
+            {/* Clip audio: only present when no voiceover was uploaded
+                (a voiceover is the only audio then, so no clip audio is
+                extracted at all). The Sequence mounts it only during
+                this scene. */}
+            {p.audioSrc && <Audio src={staticFile(p.audioSrc)} volume={1} />}
           </Sequence>
         </div>
       );
@@ -275,7 +268,7 @@ export function GithubListingsReel({ styleDNA, timeline }: ReelInputProps) {
       <Audio src={staticFile(timeline.audioFile || "silence.mp3")} />
       <StageBackground dna={styleDNA} />
       <div style={{ position: "absolute", inset: 48, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        {activeScene && <SceneCard scene={activeScene} dna={styleDNA} muted={Boolean(timeline.audioFile)} />}
+        {activeScene && <SceneCard scene={activeScene} dna={styleDNA} />}
       </div>
       <WordTimedCaptions styleDNA={styleDNA} timeline={timeline} />
     </AbsoluteFill>

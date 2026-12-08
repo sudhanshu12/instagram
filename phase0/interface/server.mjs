@@ -395,6 +395,94 @@ async function fetchSceneImage(query, destBase) {
 
 for (const d of [OUT_DIR, UPLOADS_DIR]) mkdirSync(d, { recursive: true });
 
+// --- Slice 4: ffmpeg frame extraction (no <OffthreadVideo>) --------------
+// Remotion's compositor binary needs glibc 2.35; the VPS has 2.34, so
+// any render containing a video element dies at frame 0/1 (EPIPE, then
+// the explicit GLIBC_2.35 error). video_clip scenes therefore never
+// play the raw video: at build time each clip's frames are extracted
+// with ffmpeg into public/frames-<id>-<scene>/frame-%06d.jpg (1080x1920,
+// 30fps) and, when no voiceover exists, the clip's audio into
+// public/clip-audio-<id>-<scene>.mp3. The composition renders <Img>
+// frames + <Audio> instead. -map 0:v:0 picks the real video stream even
+// when the file carries an MJPEG cover stream. A scene whose frames
+// fail to extract downgrades to a speaker card (headline kept) — the
+// build never fails over it. Frames + clip audio are deleted after the
+// render job finishes (cleanupClipFrames); the raw video and voiceover
+// are never deleted.
+async function extractClipFrames(timeline, timelineId) {
+  if (!timeline.videoFile || !Array.isArray(timeline.scenes)) return;
+  const videoPath = join(REMOTION_PUBLIC, timeline.videoFile);
+  const hasVoiceover = Boolean(timeline.audioFile);
+  for (let si = 0; si < timeline.scenes.length; si++) {
+    const scene = timeline.scenes[si];
+    if (scene.kind !== "video_clip") continue;
+    const p = scene.props || {};
+    const sceneFrames = (scene.endFrame ?? 0) - (scene.startFrame ?? 0);
+    const startSec = typeof p.videoStartSec === "number" ? p.videoStartSec : 0;
+    const downgrade = (why) => {
+      console.warn(`[frames] scene ${si}: ${why} — downgrading to speaker`);
+      scene.kind = "speaker";
+      delete p.videoSrc;
+      delete p.videoStartSec;
+      delete p.videoEndSec;
+    };
+    if (!(sceneFrames > 0) || !(startSec >= 0)) { downgrade("bad scene length / trim"); continue; }
+    const frameDir = `frames-${timelineId}-${si}`;
+    const frameDirPath = join(REMOTION_PUBLIC, frameDir);
+    mkdirSync(frameDirPath, { recursive: true });
+    const durSec = sceneFrames / 30;
+    const r = await runCmd("ffmpeg", [
+      "-ss", startSec.toFixed(3), "-i", videoPath,
+      "-t", durSec.toFixed(3), "-map", "0:v:0",
+      "-vf", "fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+      "-frames:v", String(sceneFrames), "-q:v", "3",
+      join(frameDirPath, "frame-%06d.jpg"),
+    ]);
+    let count = 0;
+    try { count = readdirSync(frameDirPath).filter((f) => f.endsWith(".jpg")).length; } catch { /* fall through */ }
+    if (r.code !== 0 || count !== sceneFrames) {
+      try { rmSync(frameDirPath, { recursive: true, force: true }); } catch { /* best effort */ }
+      downgrade(`frame extraction failed (${count}/${sceneFrames} frames)`);
+      continue;
+    }
+    p.frameDir = frameDir;
+    p.frameCount = sceneFrames;
+    if (!hasVoiceover) {
+      const audioName = `clip-audio-${timelineId}-${si}.mp3`;
+      const ar = await runCmd("ffmpeg", [
+        "-ss", startSec.toFixed(3), "-i", videoPath,
+        "-t", durSec.toFixed(3), "-map", "0:a:0", "-vn",
+        "-c:a", "libmp3lame", "-q:a", "4", join(REMOTION_PUBLIC, audioName),
+      ]);
+      if (ar.code === 0 && existsSync(join(REMOTION_PUBLIC, audioName))) {
+        p.audioSrc = audioName;
+      } else {
+        console.warn(`[frames] scene ${si}: clip audio extraction failed — clip will be silent`);
+      }
+    }
+  }
+}
+
+// Best-effort delete of one job's extracted frames + clip audio after
+// its render finishes (success or failure). Never throws, never fails
+// the job. The raw video (raw-<id>.*) and voiceover are left alone.
+function cleanupClipFrames(timelineId) {
+  try {
+    const timeline = JSON.parse(readFileSync(join(OUT_DIR, `${timelineId}.timeline.json`), "utf8"));
+    for (const scene of timeline.scenes || []) {
+      const p = scene.props || {};
+      if (typeof p.frameDir === "string" && p.frameDir.startsWith("frames-")) {
+        try { rmSync(join(REMOTION_PUBLIC, p.frameDir), { recursive: true, force: true }); } catch (e) { console.warn(`[frames] cleanup failed for ${p.frameDir}: ${e.message}`); }
+      }
+      if (typeof p.audioSrc === "string" && p.audioSrc.startsWith("clip-audio-")) {
+        try { rmSync(join(REMOTION_PUBLIC, p.audioSrc), { force: true }); } catch (e) { console.warn(`[frames] cleanup failed for ${p.audioSrc}: ${e.message}`); }
+      }
+    }
+  } catch (e) {
+    console.warn(`[frames] cleanup failed for ${timelineId}: ${e.message}`);
+  }
+}
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -601,19 +689,25 @@ async function startRenderJob(timelineId, style) {
     pushLog(`ERROR: ${e.message}`);
   });
   child.on("close", async (code) => {
-    pushLog(`[render] exit code ${code}`);
-    if (code !== 0) {
-      job.status = "failed";
-      job.error = `remotion render exited with code ${code}`;
-      return;
+    try {
+      pushLog(`[render] exit code ${code}`);
+      if (code !== 0) {
+        job.status = "failed";
+        job.error = `remotion render exited with code ${code}`;
+        return;
+      }
+      job.mp4Url = `/out/${timelineId}.mp4`;
+      // QA gate on the finished MP4.
+      const qa = await runNode(["scripts/qa.mjs", mp4Path, "--timeline", timelinePath]);
+      const lines = (qa.stdout + qa.stderr).split("\n").filter((l) => l.trim());
+      for (const l of lines) pushLog(l);
+      job.qa = { pass: qa.code === 0, lines };
+      job.status = "done";
+    } finally {
+      // Slice 4 — delete this job's extracted frames + clip audio
+      // (success or failure); raw video and voiceover are kept.
+      cleanupClipFrames(timelineId);
     }
-    job.mp4Url = `/out/${timelineId}.mp4`;
-    // QA gate on the finished MP4.
-    const qa = await runNode(["scripts/qa.mjs", mp4Path, "--timeline", timelinePath]);
-    const lines = (qa.stdout + qa.stderr).split("\n").filter((l) => l.trim());
-    for (const l of lines) pushLog(l);
-    job.qa = { pass: qa.code === 0, lines };
-    job.status = "done";
   });
   return job;
 }
@@ -896,6 +990,9 @@ const server = http.createServer(async (req, res) => {
       timeline.planner = planner;
       if (plan) timeline.plan = plan;
       if (images.length) timeline.images = images;
+      // Slice 4 — extract video_clip frames (+ clip audio) before the
+      // render; a failed scene downgrades to speaker, never fails build.
+      await extractClipFrames(timeline, id);
       writeFileSync(outPath, JSON.stringify(timeline, null, 2));
       return sendJson(res, 200, {
         id, timeline, meta, prompt, reference, audioFile, videoFile,

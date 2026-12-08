@@ -127,11 +127,34 @@ Middle scenes stay motion graphics (`speaker` / `image_card`) — photos
 appear ONLY in the middle graphics scenes, never in the hook/outro.
 Audio rule: if a voiceover was uploaded, the clips are muted and the
 voiceover is the only audio; with no voiceover, the clips play at full
-volume so the raw video's own sound is heard during its scenes (the
-silence placeholder still runs underneath). Image-only input has no
+volume so the raw video's own sound is heard during its scenes (Slice 4:
+as an extracted MP3, not the video file — see below; the silence
+placeholder still runs underneath). Image-only input has no
 raw video, so no `video_clip` scene is ever emitted there. Trims are
 stored as seconds (`videoStartSec`/`videoEndSec`) and normalized to
 exactly fill their scene, so a clip never freezes mid-scene.
+
+Frame extraction (Slice 4): the VPS runs AlmaLinux 9.8 with glibc
+2.34, but Remotion's compositor binary needs glibc 2.35 — so any
+render containing a video element (`OffthreadVideo`) dies at frame
+0/1, and no `video_clip` scene could render there at all (the Dec 7
+renders worked only because they had no video elements). The reel no
+longer plays the raw video in the composition. At build time, each
+`video_clip` scene's frames are extracted with ffmpeg into
+`public/frames-<id>-<scene>/frame-%06d.jpg` (1080×1920, 30 fps, JPEG
+q:v 3; `-map 0:v:0` so an MJPEG cover stream in the file is never
+picked as the video stream) and, when no voiceover exists, the clip's
+audio into `public/clip-audio-<id>-<scene>.mp3`. The composition
+renders one `<Img>` per frame plus an `<Audio>` for the clip. A scene
+whose frames fail to extract downgrades to a plain headline card —
+the build never fails over it. After the render job finishes (success
+or failure) that job's `frames-*` dirs and `clip-audio-*.mp3` files
+are deleted from `public/`; the raw video and voiceover are kept.
+Re-rendering the same timeline after cleanup would fail (frames
+gone) — Generate always builds a fresh timeline. The 2-sentence
+prompt gap is also fixed in this slice: `--simple` with a raw video
+now always builds exactly 3 scenes (hook clip, middle speaker,
+outro clip), so the middle never replays the outro clip.
 
 AI planner (Slice 1): when a Gemini key is set (`GEMINI_API_KEY`
 env var or `phase0/.env` — gitignored, never logged or returned),

@@ -98,9 +98,12 @@ export interface SceneAudio {
   tempo?: number;
 }
 
-/** Card-specific props. No colours/fonts here — those come from StyleDNA. */
+/** Card-specific props. No colours/fonts here — those come from StyleDNA.
+ *  Slice 4: video_clip scenes carry frameDir/frameCount/audioSrc
+ *  (ffmpeg-extracted frames + clip audio) instead of playing the raw
+ *  video — see phase0/interface/server.mjs extractClipFrames. */
 export type SceneProps =
-  | { headline?: string; subhead?: string; speakerSrc?: string; imageSrc?: string; videoSrc?: string; videoStartSec?: number; videoEndSec?: number }
+  | { headline?: string; subhead?: string; speakerSrc?: string; imageSrc?: string; videoSrc?: string; videoStartSec?: number; videoEndSec?: number; frameDir?: string; frameCount?: number; audioSrc?: string }
   | {
       url: string;
       title: string;

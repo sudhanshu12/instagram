@@ -108,8 +108,11 @@ function buildSimpleScenes(scriptText, durationFrames, video) {
   // With a raw video: FIRST scene = hook video_clip (first 20% of the
   // timeline, trim 0 → 20% of the video), LAST scene = outro video_clip
   // (last 15%, trim 85% → 100%), middle = speaker scenes from the
-  // prompt lines. With 1 line it is the middle speaker; with 2+ lines
-  // the first/last lines are the hook/outro headlines.
+  // prompt lines. With 3+ lines the middle is lines[1..-2]; with 1–2
+  // lines the middle is a single speaker carrying the first line, so
+  // the timeline is always exactly 3 scenes — Slice 4 fix: with only
+  // hook + outro the middle of the timeline fell back to the last scene
+  // and replayed the outro clip.
   const targetSec = durationFrames / 30;
   const hookEnd = Math.round(durationFrames * 0.20);
   const outroStart = Math.round(durationFrames * 0.85);
@@ -123,7 +126,7 @@ function buildSimpleScenes(scriptText, durationFrames, video) {
     audio: { source: "camera", tempo: 1 },
     sfx: [{ kind: "whoosh", frame: startFrame }],
   });
-  const middle = lines.length >= 2 ? lines.slice(1, -1) : lines;
+  const middle = lines.length >= 3 ? lines.slice(1, -1) : [lines[0]];
   const scenes = [clipScene("s1-hook-clip", "hook", 0, hookEnd, 0, 0.20 * targetSec, lines[0])];
   const m = middle.length;
   middle.forEach((line, i) => {

@@ -162,7 +162,42 @@
             ]
           },
           "props": {
-            "description": "Card-specific props. See src/types.ts SceneProps. No colours/fonts here \u2014 those come from StyleDNA.",
+            "description": "Card-specific props. See src/types.ts SceneProps. No colours/fonts here \u2014 those come from StyleDNA. Slice 4: video_clip scenes carry frameDir/frameCount/audioSrc (ffmpeg-extracted frames + clip audio) instead of playing the raw video.",
+            "properties": {
+              "audioSrc": {
+                "description": "Slice 4: clip-audio MP3 in Remotion's public/ (clip-audio-<id>-<scene>.mp3), extracted from the raw video when no voiceover exists.",
+                "type": "string"
+              },
+              "frameCount": {
+                "description": "Slice 4: number of extracted frames in frameDir; equals the scene length in frames.",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "frameDir": {
+                "description": "Slice 4: directory in Remotion's public/ holding frame-%06d.jpg (frames-<id>-<scene>), extracted from the raw video with ffmpeg.",
+                "type": "string"
+              },
+              "headline": {
+                "type": "string"
+              },
+              "imageSrc": {
+                "type": "string"
+              },
+              "subhead": {
+                "type": "string"
+              },
+              "videoEndSec": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "videoSrc": {
+                "type": "string"
+              },
+              "videoStartSec": {
+                "minimum": 0,
+                "type": "number"
+              }
+            },
             "type": "object"
           },
           "redactions": {
