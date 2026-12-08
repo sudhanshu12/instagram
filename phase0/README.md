@@ -153,7 +153,10 @@ zoom is made from the first image and used as the raw video. Extra
 files beyond the first video / audio / image are saved and listed,
 but not used in the render — the page says so. Scenes come from the
 prompt (`--simple` in build-timeline.mjs): up to 5 prompt
-lines/sentences, each one speaker scene, duration split evenly.
+lines/sentences, each one a scene, duration split evenly — with a
+raw video the first is a `video_clip` hook, the last a `video_clip`
+outro, and the middle is `kinetic` (Slice 7); without a video every
+scene is `speaker`.
 Captions are estimates from the prompt when faster-whisper is
 absent, labelled as such.
 
@@ -163,8 +166,9 @@ the first scene (hook, first 20% of the timeline) and the last scene
 (outro/CTA, last 15%) are `video_clip` scenes that play trims of it
 full-screen (`OffthreadVideo`, `objectFit: cover` — uniform scaling
 only, never stretched; a landscape clip is cropped, never squished).
-Middle scenes stay motion graphics (`speaker` / `image_card`) — photos
-appear ONLY in the middle graphics scenes, never in the hook/outro.
+Middle scenes are kinetic (Slice 7: the raw video full-bleed with
+giant kinetic captions over it) or `image_card` — photos appear ONLY
+in the middle graphics scenes, never in the hook/outro.
 Audio rule: if a voiceover was uploaded, the clips are muted and the
 voiceover is the only audio; with no voiceover, the clips play at full
 volume so the raw video's own sound is heard during its scenes (Slice 4:
@@ -193,8 +197,59 @@ are deleted from `public/`; the raw video and voiceover are kept.
 Re-rendering the same timeline after cleanup would fail (frames
 gone) — Generate always builds a fresh timeline. The 2-sentence
 prompt gap is also fixed in this slice: `--simple` with a raw video
-now always builds exactly 3 scenes (hook clip, middle speaker,
-outro clip), so the middle never replays the outro clip.
+now always builds exactly 3 scenes (hook clip, middle, outro clip),
+so the middle never replays the outro clip. (The middle was a
+speaker card in Slice 4; since Slice 7 it is a kinetic scene — see
+below.)
+
+Kinetic type (Slice 7): the reference the user sent was giant
+white/yellow/pink kinetic type over full-bleed outdoor footage, but
+the render came out as flat grey cards — the extracted accent only
+reached occasional small caption words and the highlight colour
+(yellow) never appeared at all. The composition simply had no scene
+that puts big type over footage, so no palette could fix it. There
+is now a `kinetic` scene kind (both `types.ts`, the timeline
+schema, both `GithubListingsReel.tsx`): it plays the raw video
+full-bleed from the same ffmpeg-extracted frames as `video_clip`
+(Slice 4 mechanism, same voiceover-mutes-clips audio rule) and
+renders the caption words active in its own frame range as giant
+words — 128 px, weight 800, the current word plus the previous
+(`maxWordsPerLine` − 1) words of the same scene, one line, centred
+on the middle, inside the DNA safe zone, with a soft text shadow
+for readability over video. No card, no headline, no panel. The
+current word is white, or — when it is an emphasis word — the
+DNA accent and highlight alternating by emphasis order (pink,
+yellow, pink, yellow...); previous words stay white. Each word
+springs in from ~0.85 scale when it becomes current. The small
+global caption band is suppressed during kinetic scenes so the
+words are never rendered twice. The planner is told middle scenes
+are `kinetic` (full-bleed raw video with giant kinetic captions)
+or `image_card`; `--simple` with a raw video builds hook
+`video_clip` + middle `kinetic` + outro `video_clip`, and the
+`--plan` path normalizes `kinetic` trims exactly like `video_clip`
+trims. Image-only builds still have no video, so their middle
+stays `speaker`. A kinetic scene whose frames fail to extract
+downgrades to a speaker card, like `video_clip`. Two defects found
+while verifying: (1) the words ran together — each word is its own
+flex item and a trailing space inside a flex item collapses, so
+the word gap is an explicit `columnGap: 0.3em`; (2) a 3-word line
+at 128 px can be wider than the safe zone and clipped at the frame
+edges, so the caption row wraps (`flexWrap: wrap`, centred) and
+long lines stack onto two lines. Also fixed in this slice, in the
+plan-path trim normalization: a 1-ulp floating-point difference
+made `end - start < sceneLenSec` true right after `end` had been
+set to `start + sceneLenSec`, which misfired the short-trim branch
+and inverted the trim (a 5.4→20 trim for a 6.73 s scene came out
+23.347→12.133); the comparisons now use a 1e-6 epsilon.
+Verified 2026-12-08 locally with the user's real raw + reference
+videos and the extracted DNA shimmed in (`REEL_STYLE_SHIM`): Test A
+build has a kinetic middle (527 frames + clip audio), render QA
+7/7; a 1 fps frame sweep of the middle shows pink in 18/18 frames
+and yellow in 16/18 (the old output had yellow in 0 middle frames);
+frames viewed at full resolution show giant words over the video
+with pink/yellow emphasis words and wrapped lines that fit. Test B
+(image-only) stays all-speaker, QA 7/7. Test C (`--simple` CLI)
+builds exactly video_clip / kinetic / video_clip.
 
 Colour range (Slice 4.1): the extracted JPEG frames are full-range,
 so a render can still come out `yuvj420p` even with

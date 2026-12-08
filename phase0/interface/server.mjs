@@ -84,8 +84,8 @@ function validatePlan(obj, durationSec, hasVideo) {
   const scenes = [];
   for (const s of obj.scenes) {
     if (!s || typeof s !== "object") return null;
-    if (s.kind !== "speaker" && s.kind !== "image_card" && s.kind !== "video_clip") return null;
-    if (s.kind === "video_clip" && !hasVideo) return null;
+    if (s.kind !== "speaker" && s.kind !== "image_card" && s.kind !== "video_clip" && s.kind !== "kinetic") return null;
+    if ((s.kind === "video_clip" || s.kind === "kinetic") && !hasVideo) return null;
     if (typeof s.headline !== "string" || !s.headline.trim() || s.headline.length > 200) return null;
     const scene = { kind: s.kind, headline: s.headline.trim() };
     if (typeof s.subhead === "string" && s.subhead.trim()) scene.subhead = s.subhead.trim().slice(0, 200);
@@ -93,7 +93,7 @@ function validatePlan(obj, durationSec, hasVideo) {
       if (typeof s.imageQuery !== "string" || !s.imageQuery.trim()) return null;
       scene.imageQuery = s.imageQuery.trim().slice(0, 80);
     }
-    if (s.kind === "video_clip") {
+    if (s.kind === "video_clip" || s.kind === "kinetic") {
       if (typeof s.videoStartSec !== "number" || typeof s.videoEndSec !== "number") return null;
       if (!(s.videoStartSec >= 0 && s.videoEndSec > s.videoStartSec && s.videoEndSec <= durationSec)) return null;
       scene.videoStartSec = s.videoStartSec;
@@ -113,11 +113,11 @@ async function planWithGemini(prompt, durationSec, hasVideo, styleNote = null, k
   if (!key) return null;
   const instruction = [
     "You plan short vertical videos (9:16). Return STRICT JSON only, no markdown, no explanation.",
-    "Shape: { \"script\": \"full caption text, plain sentences\", \"scenes\": [ { \"kind\": \"speaker\" | \"image_card\" | \"video_clip\", \"headline\": \"short line, max 8 words\", \"subhead\": \"optional short line\", \"imageQuery\": \"2-5 word photo search, only for image_card\", \"videoStartSec\": number, \"videoEndSec\": number } ] }",
+    "Shape: { \"script\": \"full caption text, plain sentences\", \"scenes\": [ { \"kind\": \"speaker\" | \"image_card\" | \"video_clip\" | \"kinetic\", \"headline\": \"short line, max 8 words\", \"subhead\": \"optional short line\", \"imageQuery\": \"2-5 word photo search, only for image_card\", \"videoStartSec\": number, \"videoEndSec\": number } ] }",
     `The video is ${durationSec.toFixed(1)} seconds long; plan 1-5 scenes that split the time evenly.`,
     hasVideo
-      ? `The user uploaded their own raw video, and the reel MUST open and close on their real footage: the FIRST scene is kind video_clip (a trim from the start of the raw video, 0 to about 15-20% of the length) and the LAST scene is kind video_clip (a trim ending at the full video length, about the last 15%). Middle scenes are speaker or image_card (motion graphics). video_clip scenes need videoStartSec and videoEndSec in seconds, inside [0, ${durationSec.toFixed(1)}].`
-      : "There is no raw video: use only speaker and image_card kinds — never video_clip.",
+      ? `The user uploaded their own raw video, and the reel MUST open and close on their real footage: the FIRST scene is kind video_clip (a trim from the start of the raw video, 0 to about 15-20% of the length) and the LAST scene is kind video_clip (a trim ending at the full video length, about the last 15%). Middle scenes are kind kinetic (the raw video plays full-bleed with giant kinetic captions in the reference's colours — use this when the message is carried by the speaker's own words) or image_card (a stock photo that helps the message). kinetic scenes need videoStartSec and videoEndSec in seconds, inside [0, ${durationSec.toFixed(1)}], covering the middle of the raw video between the hook and outro trims.`
+      : "There is no raw video: use only speaker and image_card kinds — never video_clip or kinetic.",
     "Use 1-3 image_card scenes when a photo would help the message; the rest speaker. imageQuery must describe a real photo (e.g. \"parent reading to child\").",
     "The script is what the video says, word for word — write it in the user's voice, matching their prompt. Headlines are the on-screen lines, short and punchy.",
     "A reference video/URL, if any, is style reference only — do not extract style, colours or fonts from it.",
@@ -632,8 +632,8 @@ for (const d of [OUT_DIR, UPLOADS_DIR]) mkdirSync(d, { recursive: true });
 // --- Slice 4: ffmpeg frame extraction (no <OffthreadVideo>) --------------
 // Remotion's compositor binary needs glibc 2.35; the VPS has 2.34, so
 // any render containing a video element dies at frame 0/1 (EPIPE, then
-// the explicit GLIBC_2.35 error). video_clip scenes therefore never
-// play the raw video: at build time each clip's frames are extracted
+// the explicit GLIBC_2.35 error). video_clip AND kinetic scenes therefore
+// never play the raw video: at build time each clip's frames are extracted
 // with ffmpeg into public/frames-<id>-<scene>/frame-%06d.jpg (1080x1920,
 // 30fps) and, when no voiceover exists, the clip's audio into
 // public/clip-audio-<id>-<scene>.mp3. The composition renders <Img>
@@ -649,7 +649,7 @@ async function extractClipFrames(timeline, timelineId) {
   const hasVoiceover = Boolean(timeline.audioFile);
   for (let si = 0; si < timeline.scenes.length; si++) {
     const scene = timeline.scenes[si];
-    if (scene.kind !== "video_clip") continue;
+    if (scene.kind !== "video_clip" && scene.kind !== "kinetic") continue;
     const p = scene.props || {};
     const sceneFrames = (scene.endFrame ?? 0) - (scene.startFrame ?? 0);
     const startSec = typeof p.videoStartSec === "number" ? p.videoStartSec : 0;
@@ -1211,14 +1211,15 @@ const server = http.createServer(async (req, res) => {
         "--script", scriptPath,
       ];
       if (plan) {
-        // Wire video_clip scenes to the public/ copy of the raw video;
-        // a scene whose clip is missing downgrades to speaker (headline
-        // kept) — never fails the build. Fetch photos for image_card
-        // scenes; a scene whose photo fails downgrades the same way.
+        // Wire video_clip AND kinetic scenes to the public/ copy of the
+        // raw video; a scene whose clip is missing downgrades to speaker
+        // (headline kept) — never fails the build. Fetch photos for
+        // image_card scenes; a scene whose photo fails downgrades the
+        // same way.
         let imgN = 0;
         for (let si = 0; si < plan.scenes.length; si++) {
           const scene = plan.scenes[si];
-          if (scene.kind === "video_clip") {
+          if (scene.kind === "video_clip" || scene.kind === "kinetic") {
             if (videoFile) scene.videoSrc = videoFile;
             else {
               scene.kind = "speaker";
@@ -1272,8 +1273,9 @@ const server = http.createServer(async (req, res) => {
       timeline.planner = planner;
       if (plan) timeline.plan = plan;
       if (images.length) timeline.images = images;
-      // Slice 4 — extract video_clip frames (+ clip audio) before the
-      // render; a failed scene downgrades to speaker, never fails build.
+      // Slice 4 — extract video_clip + kinetic frames (+ clip audio)
+      // before the render; a failed scene downgrades to speaker, never
+      // fails build.
       await extractClipFrames(timeline, id);
       writeFileSync(outPath, JSON.stringify(timeline, null, 2));
       return sendJson(res, 200, {

@@ -11,7 +11,7 @@
 
 import React from "react";
 import { AbsoluteFill, Audio, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import type { ReelInputProps, Scene, StyleDNA } from "./types";
+import type { ProjectTimeline, ReelInputProps, Scene, StyleDNA } from "./types";
 
 // ---------------------------------------------------------------------------
 // Stage background: radial glow + SVG dither noise (prevents 8-bit banding).
@@ -71,11 +71,129 @@ function WordTimedCaptions({ styleDNA: dna, timeline }: Pick<ReelInputProps, "st
   );
 }
 
+//---------------------------------------------------------------------------
+// Kinetic scene (Slice 7). The reference's look is giant kinetic type
+// OVER full-bleed footage — not cards on a flat background. This scene
+// plays the raw video's ffmpeg-extracted frames full-bleed (same
+// mechanism as video_clip: <Img> frames + <Audio> in a <Sequence>) and
+// renders the caption words active in this scene's frame range as
+// giant words: the current word plus the previous (maxWordsPerLine - 1)
+// words of the same scene, one line, centred on the middle. No card,
+// no headline, no panel. Colours: the current word is palette.text,
+// or — when it is an emphasis word — palette.accent / palette.highlight
+// alternating by emphasis order in this scene; previous words stay
+// white. Each word springs in (scale from ~0.85) when it becomes
+// current. A soft text shadow keeps the words readable over video.
+// Words stay inside the DNA safe zone. The frame index is clamped so
+// a short sequence freezes on its last frame instead of breaking.
+//---------------------------------------------------------------------------
+function KineticVideo({ scene, dna, timeline }: { scene: Scene; dna: StyleDNA; timeline: ProjectTimeline }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const p = scene.props as Record<string, any>;
+  const local = Math.max(0, frame - (scene.startFrame ?? 0));
+  const frameIdx = Math.min(Math.max(0, local), p.frameCount - 1);
+  const frameName = `frame-${String(frameIdx + 1).padStart(6, "0")}.jpg`;
+  const cap = dna.captionStyle;
+  // Caption words of THIS scene only: cues whose start falls inside
+  // the scene's frame range. The global WordTimedCaptions is suppressed
+  // during kinetic scenes (see GithubListingsReel) so the words are
+  // never rendered twice.
+  const sceneCues = timeline.captions.filter(
+    (c) => c.startFrame >= (scene.startFrame ?? 0) && c.startFrame < (scene.endFrame ?? 0)
+  );
+  const activeIdx = sceneCues.findIndex((c) => frame >= c.startFrame && frame < c.endFrame);
+  const prevCount = Math.max(0, (cap.maxWordsPerLine ?? 3) - 1);
+  const visible = activeIdx >= 0 ? sceneCues.slice(Math.max(0, activeIdx - prevCount), activeIdx + 1) : [];
+  const active = activeIdx >= 0 ? sceneCues[activeIdx] : null;
+  // Emphasis order in this scene (1st, 2nd, 3rd ... emphasis word).
+  let emphasisOrder = 0;
+  if (activeIdx >= 0) {
+    for (let i = 0; i <= activeIdx; i++) if (sceneCues[i].emphasis) emphasisOrder++;
+  }
+  const activeColor = !active
+    ? dna.palette.text
+    : !active.emphasis
+      ? dna.palette.text
+      : emphasisOrder % 2 === 1
+        ? dna.palette.accent
+        : dna.palette.highlight;
+  const wordEnter = spring({
+    frame: Math.max(0, frame - (active?.startFrame ?? 0)),
+    fps,
+    config: { damping: dna.motionProfile.springDamping, stiffness: dna.motionProfile.springStiffness },
+  });
+  const wordScale = interpolate(wordEnter, [0, 1], [0.85, 1]);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "hidden" }}>
+      <Sequence from={scene.startFrame ?? 0} durationInFrames={(scene.endFrame ?? 0) - (scene.startFrame ?? 0)}>
+        <Img
+          src={staticFile(`${p.frameDir}/${frameName}`)}
+          // objectFit cover = uniform scaling only, never stretched.
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+        />
+        {/* Clip audio: only present when no voiceover was uploaded
+            (a voiceover is the only audio then, so no clip audio is
+            extracted at all). The Sequence mounts it only during
+            this scene. */}
+        {p.audioSrc && <Audio src={staticFile(p.audioSrc)} volume={1} />}
+      </Sequence>
+      {visible.length > 0 && (
+        <div
+          style={{
+            position: "absolute",
+            left: cap.safeZonePx.left,
+            right: cap.safeZonePx.right,
+            top: cap.safeZonePx.top,
+            bottom: cap.safeZonePx.bottom,
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            alignContent: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            // Each word is its own flex item, and a trailing space
+            // inside a flex item collapses — so the word gap is an
+            // explicit column gap, not the {" "} after each word.
+            // flexWrap: a 3-word line at 128px can be wider than the
+            // safe zone (e.g. "kinetic captions keep" ≈ 1550px vs
+            // 984px) — without wrapping it clips at the frame edges.
+            columnGap: "0.3em",
+            fontFamily: dna.typography.headlineFont,
+            fontWeight: dna.typography.headlineWeight ?? 800,
+            fontSize: 128,
+            lineHeight: 1.08,
+            color: dna.palette.text,
+            textShadow: "0 4px 24px rgba(0,0,0,0.45)",
+          }}
+        >
+          {visible.map((c, i) => {
+            const isActive = i === visible.length - 1;
+            return (
+              <span
+                key={`${c.startFrame}-${c.word}`}
+                style={{
+                  color: isActive ? activeColor : dna.palette.text,
+                  display: "inline-block",
+                  transform: isActive ? `scale(${wordScale})` : undefined,
+                }}
+              >
+                {c.word}{" "}
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Scene dispatch. Each card reads StyleDNA for look, scene.props for content.
 // Add a new card type here; never add a new hard-coded scene in the timeline.
 // ---------------------------------------------------------------------------
-function SceneCard({ scene, dna }: { scene: Scene; dna: StyleDNA }) {
+function SceneCard({ scene, dna, timeline }: { scene: Scene; dna: StyleDNA; timeline: ProjectTimeline }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const local = Math.max(0, frame - (scene.startFrame ?? 0));
@@ -188,6 +306,23 @@ function SceneCard({ scene, dna }: { scene: Scene; dna: StyleDNA }) {
         </div>
       );
     }
+    case "kinetic": {
+      // Slice 7 — giant kinetic type over full-bleed raw video (see
+      // KineticVideo). Defensive: no frameDir/frameCount → speaker
+      // card (old timeline), centred in the frame since kinetic scenes
+      // render full-bleed with no inset wrapper.
+      if (!p.frameDir || !p.frameCount) {
+        return (
+          <div style={{ position: "absolute", inset: 48, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ ...card, textAlign: "center" }}>
+              <h1 style={{ fontFamily: dna.typography.headlineFont, fontSize: 64 }}>{p.headline}</h1>
+              {p.subhead && <p style={{ color: dna.palette.mutedText, fontSize: 32 }}>{p.subhead}</p>}
+            </div>
+          </div>
+        );
+      }
+      return <KineticVideo scene={scene} dna={dna} timeline={timeline} />;
+    }
     case "browser_product_card":
       return (
         <div style={card}>
@@ -261,16 +396,24 @@ export function GithubListingsReel({ styleDNA, timeline }: ReelInputProps) {
   const frame = useCurrentFrame();
   const activeScene = timeline.scenes.find((s) => frame >= s.startFrame && frame < s.endFrame)
     ?? timeline.scenes[timeline.scenes.length - 1];
+  // Slice 7 — a kinetic scene is full-bleed: it renders outside the
+  // inset-48 wrapper the card scenes use, and the small global caption
+  // band is suppressed while it plays (the giant words ARE the captions).
+  const isKinetic = activeScene?.kind === "kinetic";
 
   return (
     <AbsoluteFill style={{ background: styleDNA.palette.background, fontFamily: styleDNA.typography.bodyFont }}>
       {/* Audio: uploaded voiceover when timeline.audioFile is set, else the silence placeholder (public/silence.mp3). */}
       <Audio src={staticFile(timeline.audioFile || "silence.mp3")} />
       <StageBackground dna={styleDNA} />
-      <div style={{ position: "absolute", inset: 48, display: "flex", alignItems: "center", justifyContent: "center" }}>
-        {activeScene && <SceneCard scene={activeScene} dna={styleDNA} />}
-      </div>
-      <WordTimedCaptions styleDNA={styleDNA} timeline={timeline} />
+      {isKinetic ? (
+        activeScene && <SceneCard scene={activeScene} dna={styleDNA} timeline={timeline} />
+      ) : (
+        <div style={{ position: "absolute", inset: 48, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {activeScene && <SceneCard scene={activeScene} dna={styleDNA} timeline={timeline} />}
+        </div>
+      )}
+      {!isKinetic && <WordTimedCaptions styleDNA={styleDNA} timeline={timeline} />}
     </AbsoluteFill>
   );
 }

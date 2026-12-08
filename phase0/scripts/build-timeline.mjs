@@ -11,17 +11,19 @@
 // With --video-file <name> (a file in Remotion's public/, passed by the
 // server when a raw video was uploaded), the FIRST scene is a video_clip
 // hook (first 20% of the timeline) and the LAST scene a video_clip outro
-// (last 15%), middle scenes stay speaker. No raw video → all speaker.
+// (last 15%), middle scenes are kinetic (Slice 7: the raw video
+// full-bleed with giant kinetic captions over it). No raw video → all
+// speaker.
 //
 // --plan <json>: scenes come from a Gemini plan (Slice 1) —
-// { script, scenes: [{ kind: speaker|image_card|video_clip, headline,
+// { script, scenes: [{ kind: speaker|image_card|video_clip|kinetic, headline,
 //   subhead?, imageQuery?, imageSrc?, videoStartSec?, videoEndSec? }] }.
-// video_clip scenes play trims of the raw video (hook = first scene,
-// outro = last scene); their trims are normalized to exactly fill their
-// scene so the clip never freezes mid-scene. Captions come from
-// plan.script; frames split evenly. The server passes --plan when the
-// planner succeeded, --simple otherwise; an invalid plan file exits
-// non-zero.
+// video_clip AND kinetic scenes play trims of the raw video (hook =
+// first scene, outro = last scene, kinetic = middle); their trims are
+// normalized to exactly fill their scene so the clip never freezes
+// mid-scene. Captions come from plan.script; frames split evenly. The
+// server passes --plan when the planner succeeded, --simple otherwise;
+// an invalid plan file exits non-zero.
 //
 // Transcription — HONESTY RULE:
 //   * If faster-whisper is installed, it is used and word timestamps are real.
@@ -107,12 +109,17 @@ function buildSimpleScenes(scriptText, durationFrames, video) {
   }
   // With a raw video: FIRST scene = hook video_clip (first 20% of the
   // timeline, trim 0 → 20% of the video), LAST scene = outro video_clip
-  // (last 15%, trim 85% → 100%), middle = speaker scenes from the
-  // prompt lines. With 3+ lines the middle is lines[1..-2]; with 1–2
-  // lines the middle is a single speaker carrying the first line, so
-  // the timeline is always exactly 3 scenes — Slice 4 fix: with only
-  // hook + outro the middle of the timeline fell back to the last scene
-  // and replayed the outro clip.
+  // (last 15%, trim 85% → 100%), middle = kinetic scenes from the
+  // prompt lines (Slice 7: raw video full-bleed with giant kinetic
+  // captions, not speaker cards). With 3+ lines the middle is
+  // lines[1..-2]; with 1–2 lines the middle is a single kinetic scene
+  // carrying the first line, so the timeline is always exactly 3 scenes
+  // — Slice 4 fix: with only hook + outro the middle of the timeline
+  // fell back to the last scene and replayed the outro clip. Each
+  // middle scene's trim is the matching slice of the raw video between
+  // the hook trim (0 → 20%) and the outro trim (85% → 100%), mapped
+  // from its own frame range so the trim is exactly as long as its
+  // scene and the frames never freeze.
   const targetSec = durationFrames / 30;
   const hookEnd = Math.round(durationFrames * 0.20);
   const outroStart = Math.round(durationFrames * 0.85);
@@ -126,11 +133,27 @@ function buildSimpleScenes(scriptText, durationFrames, video) {
     audio: { source: "camera", tempo: 1 },
     sfx: [{ kind: "whoosh", frame: startFrame }],
   });
+  const kineticScene = (line, id, startFrame, endFrame) => ({
+    id,
+    beat: "custom",
+    kind: "kinetic",
+    startFrame,
+    endFrame,
+    props: {
+      headline: line,
+      subhead: "",
+      videoSrc: video.file,
+      videoStartSec: +(0.20 * targetSec + ((startFrame - hookEnd) / 30)).toFixed(3),
+      videoEndSec: +(0.20 * targetSec + ((endFrame - hookEnd) / 30)).toFixed(3),
+    },
+    audio: { source: "camera", tempo: 1 },
+    sfx: [{ kind: "whoosh", frame: startFrame }],
+  });
   const middle = lines.length >= 3 ? lines.slice(1, -1) : [lines[0]];
   const scenes = [clipScene("s1-hook-clip", "hook", 0, hookEnd, 0, 0.20 * targetSec, lines[0])];
   const m = middle.length;
   middle.forEach((line, i) => {
-    scenes.push(speakerScene(line, `s${scenes.length + 1}-simple`,
+    scenes.push(kineticScene(line, `s${scenes.length + 1}-simple`,
       Math.round(hookEnd + ((outroStart - hookEnd) * i) / m),
       Math.round(hookEnd + ((outroStart - hookEnd) * (i + 1)) / m)));
   });
@@ -156,14 +179,22 @@ function buildPlanScenes(plan, durationFrames, video) {
     const endFrame = i === n - 1 ? durationFrames : Math.round(((i + 1) * durationFrames) / n);
     const props = { headline: s.headline, subhead: s.subhead || "" };
     if (s.kind === "image_card" && s.imageSrc) props.imageSrc = s.imageSrc;
-    if (s.kind === "video_clip") {
+    if (s.kind === "video_clip" || s.kind === "kinetic") {
       const sceneLenSec = (endFrame - startFrame) / 30;
       let start = Math.min(Math.max(s.videoStartSec ?? 0, 0), durationSec);
       let end = Math.min(Math.max(s.videoEndSec ?? durationSec, start + 0.1), durationSec);
-      if (end - start > sceneLenSec) end = start + sceneLenSec;
-      if (end - start < sceneLenSec) {
+      // Normalize the trim to exactly the scene length. The comparisons
+      // need an epsilon: after `end = start + sceneLenSec`, floating
+      // point can leave `end - start` one ulp UNDER sceneLenSec, which
+      // used to misfire the short-trim branch below and invert the trim
+      // (start > end — the scene then played the wrong footage). Caught
+      // by the Slice 7 plan-path test (trim 5.4→20 for a 6.73s scene
+      // came out 23.347→12.133).
+      const EPS = 1e-6;
+      if (end - start > sceneLenSec + EPS) end = start + sceneLenSec;
+      if (end - start < sceneLenSec - EPS) {
         end = Math.min(start + sceneLenSec, durationSec);
-        if (end - start < sceneLenSec) start = Math.max(0, durationSec - sceneLenSec);
+        if (end - start < sceneLenSec - EPS) start = Math.max(0, durationSec - sceneLenSec);
       }
       props.videoSrc = s.videoSrc || video?.file || "";
       props.videoStartSec = +start.toFixed(3);
@@ -249,21 +280,21 @@ function main() {
       && typeof plan.script === "string" && plan.script.trim()
       && Array.isArray(plan.scenes) && plan.scenes.length >= 1 && plan.scenes.length <= 5
       && plan.scenes.every((s) => s && typeof s === "object"
-        && (s.kind === "speaker" || s.kind === "image_card" || s.kind === "video_clip")
+        && (s.kind === "speaker" || s.kind === "image_card" || s.kind === "video_clip" || s.kind === "kinetic")
         && typeof s.headline === "string" && s.headline.trim() && s.headline.length <= 200
         && (s.subhead === undefined || typeof s.subhead === "string")
         && (s.kind !== "image_card" || typeof s.imageQuery === "string")
         && (s.imageSrc === undefined || typeof s.imageSrc === "string")
-        && (s.kind !== "video_clip" || (
+        && ((s.kind !== "video_clip" && s.kind !== "kinetic") || (
           typeof s.videoStartSec === "number" && typeof s.videoEndSec === "number"
           && s.videoStartSec >= 0 && s.videoEndSec > s.videoStartSec && s.videoEndSec <= videoDuration))
         && (s.videoSrc === undefined || typeof s.videoSrc === "string"));
     if (!ok) {
-      console.error(`Invalid plan shape in ${planPath}: need { script (non-empty), scenes[1..5] of { kind: speaker|image_card|video_clip, headline (non-empty), subhead?, imageQuery? (image_card), imageSrc?, videoStartSec/videoEndSec (video_clip, seconds in [0, ${videoDuration}]) } }`);
+      console.error(`Invalid plan shape in ${planPath}: need { script (non-empty), scenes[1..5] of { kind: speaker|image_card|video_clip|kinetic, headline (non-empty), subhead?, imageQuery? (image_card), imageSrc?, videoStartSec/videoEndSec (video_clip/kinetic, seconds in [0, ${videoDuration}]) } }`);
       process.exit(2);
     }
-    if (plan.scenes.some((s) => s.kind === "video_clip") && !videoFile) {
-      console.error(`Plan in ${planPath} has video_clip scenes but no --video-file was passed — a video_clip needs the raw video copy in public/.`);
+    if (plan.scenes.some((s) => s.kind === "video_clip" || s.kind === "kinetic") && !videoFile) {
+      console.error(`Plan in ${planPath} has video_clip/kinetic scenes but no --video-file was passed — a video_clip/kinetic scene needs the raw video copy in public/.`);
       process.exit(2);
     }
   }

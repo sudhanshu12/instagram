@@ -153,6 +153,7 @@
               "speaker",
               "image_card",
               "video_clip",
+              "kinetic",
               "browser_product_card",
               "terminal_command_card",
               "checklist_progress_card",
@@ -162,7 +163,7 @@
             ]
           },
           "props": {
-            "description": "Card-specific props. See src/types.ts SceneProps. No colours/fonts here \u2014 those come from StyleDNA. Slice 4: video_clip scenes carry frameDir/frameCount/audioSrc (ffmpeg-extracted frames + clip audio) instead of playing the raw video.",
+            "description": "Card-specific props. See src/types.ts SceneProps. No colours/fonts here \u2014 those come from StyleDNA. Slice 4: video_clip scenes carry frameDir/frameCount/audioSrc (ffmpeg-extracted frames + clip audio) instead of playing the raw video. Slice 7: kinetic scenes reuse the same props (raw video full-bleed with giant kinetic captions over it).",
             "properties": {
               "audioSrc": {
                 "description": "Slice 4: clip-audio MP3 in Remotion's public/ (clip-audio-<id>-<scene>.mp3), extracted from the raw video when no voiceover exists.",
