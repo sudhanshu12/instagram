@@ -99,6 +99,40 @@ $("refUrl").addEventListener("input", () => {
   }
 });
 
+// --- Your Gemini API key (BYOK) -------------------------------------------
+// Saved in this browser only (localStorage). Sent with each Generate as
+// the geminiKey form field; the server uses it for that build only and
+// never stores it. A key must look like a Gemini key (starts with AIza).
+const KEY_STORAGE = "reelStudioGeminiKey";
+function maskKey(k) { return "••••" + String(k || "").slice(-4); }
+function renderKeyCard() {
+  const saved = localStorage.getItem(KEY_STORAGE) || "";
+  $("keySaved").hidden = !saved;
+  $("keyEntry").hidden = !!saved;
+  if (saved) $("keyMasked").textContent = maskKey(saved);
+  $("keyError").hidden = true;
+}
+$("saveKeyBtn").onclick = () => {
+  const v = $("keyInput").value.trim();
+  if (!/^AIza[0-9A-Za-z_-]{20,100}$/.test(v)) {
+    const err = $("keyError");
+    err.textContent = "That doesn't look like a Gemini key — it starts with AIza…";
+    err.hidden = false;
+    $("keyInput").focus();
+    return;
+  }
+  localStorage.setItem(KEY_STORAGE, v);
+  $("keyInput").value = "";
+  renderKeyCard();
+};
+$("clearKeyBtn").onclick = () => {
+  localStorage.removeItem(KEY_STORAGE);
+  $("keyInput").value = "";
+  renderKeyCard();
+  $("keyInput").focus();
+};
+$("keyInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("saveKeyBtn").click(); } });
+
 // --- Generate: build → render → poll ---------------------------------------
 function setStatus(html) { $("generateStatus").innerHTML = html; }
 function setLog(lines) {
@@ -131,6 +165,8 @@ $("generateBtn").onclick = async () => {
     if (state.referenceFile) fd.append("reference", state.referenceFile);
     const refUrl = $("refUrl").value.trim();
     if (refUrl) fd.append("referenceUrl", refUrl);
+    const savedKey = localStorage.getItem(KEY_STORAGE);
+    if (savedKey) fd.append("geminiKey", savedKey);
     fd.append("prompt", prompt);
     fd.append("style", state.style);
     const r = await fetch("/api/build", { method: "POST", body: fd });
@@ -141,8 +177,8 @@ $("generateBtn").onclick = async () => {
     const extraLine = extra.length
       ? `<p class="muted">${extra.length} extra file${extra.length > 1 ? "s" : ""} saved but not used in this render: ${extra.map((a) => esc(a.name)).join(", ")}.</p>` : "";
     const plannerLine = data.planner === "gemini"
-      ? `<p class="muted">Planned by AI.</p>`
-      : `<p class="muted">AI unavailable — used the simple plan.</p>`;
+      ? `<p class="muted">Planned by AI${data.aiKey === "request" ? " with your key" : data.aiKey === "server" ? " with the server key" : ""}.</p>`
+      : `<p class="muted">AI unavailable — used the simple plan.${localStorage.getItem(KEY_STORAGE) ? " Your saved key did not work — check it and try again." : " Add your Gemini key below the prompt to turn AI planning on."}</p>`;
     const styleLine = data.style === "reference"
       ? `<p class="muted">Style matched from your reference.${data.styleSummary ? ` ${esc(data.styleSummary)}` : ""}</p>`
       : `<p class="muted">Default style.${data.styleNote ? ` ${esc(data.styleNote)}` : ""}</p>`;
@@ -217,3 +253,4 @@ function renderHistory() {
 }
 
 renderAssets();
+renderKeyCard();

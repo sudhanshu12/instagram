@@ -57,8 +57,18 @@ function readDotEnv() {
   return out;
 }
 const DOTENV = readDotEnv();
-function geminiKey() {
-  return process.env.GEMINI_API_KEY || DOTENV.GEMINI_API_KEY || null;
+// Slice 6 (BYOK) — key source, in priority order: the key sent with this
+// build (the user pastes their own key in the app; it is saved in their
+// browser and sent with each Generate), else GEMINI_API_KEY env var, else
+// phase0/.env. A request key must look like a Gemini key (starts with
+// AIza); anything else is ignored. The key is never stored on disk, never
+// logged, and never returned in a response — only its source is reported.
+function resolveGeminiKey(requestKey = null) {
+  const req = typeof requestKey === "string" ? requestKey.trim() : "";
+  if (/^AIza[0-9A-Za-z_-]{20,100}$/.test(req)) return { key: req, source: "request" };
+  const serverKey = process.env.GEMINI_API_KEY || DOTENV.GEMINI_API_KEY || null;
+  if (serverKey) return { key: serverKey, source: "server" };
+  return { key: null, source: null };
 }
 
 // Strict validation of a Gemini plan. Returns a cleaned plan or null.
@@ -97,8 +107,7 @@ function validatePlan(obj, durationSec, hasVideo) {
 // validated plan or null on ANY failure (no key, network, non-200, bad
 // JSON, bad shape) — the caller falls back to --simple. Never throws,
 // never logs the key.
-async function planWithGemini(prompt, durationSec, hasVideo, styleNote = null) {
-  const key = geminiKey();
+async function planWithGemini(prompt, durationSec, hasVideo, styleNote = null, key = null) {
   if (!key) return null;
   const instruction = [
     "You plan short vertical videos (9:16). Return STRICT JSON only, no markdown, no explanation.",
@@ -283,8 +292,7 @@ function validateStyleDNA(obj) {
 // describe ONLY its visual style as StyleDNA JSON. Returns
 // { dna, summary } or null on ANY failure — the caller falls back to
 // the preset. Never throws, never logs the key.
-async function extractStyleFromReference(refPath) {
-  const key = geminiKey();
+async function extractStyleFromReference(refPath, key = null) {
   if (!key && !process.env.REEL_STYLE_SHIM) return null;
   const probe = await runCmd("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", refPath]);
   let durationSec = 0;
@@ -1035,6 +1043,10 @@ const server = http.createServer(async (req, res) => {
       if (!/^[A-Za-z0-9-]+$/.test(style) || !existsSync(join(PRESETS_DIR, `${style}.json`))) {
         return sendJson(res, 400, { error: `Unknown preset: ${style}` });
       }
+      // Slice 6 (BYOK) — the app may send the user's own Gemini key with
+      // the build; it beats the server key, is used for this build only,
+      // and is never saved anywhere.
+      const { key: requestGeminiKey, source: aiKey } = resolveGeminiKey(fields.get("geminiKey"));
       // Assets: multiple files under "assets" (video / audio / image).
       // A legacy single "video" part is also accepted as one asset.
       const KIND_BY_EXT = {
@@ -1158,7 +1170,7 @@ const server = http.createServer(async (req, res) => {
       let styleNote = null;
       let extractedDna = null;
       if (reference?.type === "file" && refPath) {
-        const extracted = (await extractStyleFromReference(refPath))
+        const extracted = (await extractStyleFromReference(refPath, requestGeminiKey))
           || (await extractStyleFromReferenceFfmpeg(refPath));
         if (extracted) {
           styleMode = "reference";
@@ -1185,7 +1197,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const probe = await runCmd("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", videoPath]);
         const durationSec = probe.code === 0 ? parseFloat(JSON.parse(probe.stdout).format?.duration || 0) : 0;
-        if (durationSec > 0) plan = await planWithGemini(prompt, durationSec, Boolean(firstVideo), styleSummary);
+        if (durationSec > 0) plan = await planWithGemini(prompt, durationSec, Boolean(firstVideo), styleSummary, requestGeminiKey);
       } catch (e) {
         console.warn(`[planner] duration probe failed (${e.message}) — falling back to simple plan`);
       }
@@ -1266,7 +1278,7 @@ const server = http.createServer(async (req, res) => {
         id, timeline, meta, prompt, reference, audioFile, videoFile,
         assets: timeline.assets,
         planner, plan, images,
-        style: styleMode, styleSummary, styleNote,
+        aiKey, style: styleMode, styleSummary, styleNote,
         timelineUrl: `/out/${id}.timeline.json`,
         log: (result.stdout + result.stderr).slice(-2000),
       });

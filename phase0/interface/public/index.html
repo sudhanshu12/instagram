@@ -29,13 +29,27 @@
     <div class="or">— or —</div>
     <label for="refUrl">Video URL</label>
     <input type="text" id="refUrl" placeholder="https://…">
-    <p class="hint">Style extraction from a reference is Phase 2 — today your reference is saved with the job and the render uses the default style.</p>
+    <p class="hint">Upload a reference video and its style — colours, captions, pacing — shapes the reel. A pasted URL is stored only, never analysed.</p>
   </section>
 
   <section class="card" id="box3">
     <h2>Prompt</h2>
     <p class="hint">Write what you want, and how you want it. The video's words come from this text.</p>
     <textarea id="promptText" placeholder="e.g. Keep it fast and punchy. Open on the hook, spend most of the time on the workflow, end with the CTA…"></textarea>
+  </section>
+
+  <section class="card" id="keyCard">
+    <h2>Your Gemini API key</h2>
+    <p class="hint">Optional — turns on AI planning and AI style matching. Without it, the app uses the simple plan and matches the reference style with ffmpeg. Your key stays saved in this browser and is sent with each Generate. This app runs on plain http, so use a key you can revoke. Get one free at Google AI Studio.</p>
+    <div id="keySaved" hidden>
+      <p class="muted">Saved key: <span id="keyMasked"></span></p>
+      <button type="button" id="clearKeyBtn" class="danger">Remove key</button>
+    </div>
+    <div id="keyEntry">
+      <input type="password" id="keyInput" placeholder="AIza…" autocomplete="off" spellcheck="false">
+      <button type="button" id="saveKeyBtn">Save key</button>
+      <p class="hint" id="keyError" hidden></p>
+    </div>
   </section>
 
   <button type="button" id="generateBtn" class="generate" disabled>Generate video</button>

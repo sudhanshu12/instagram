@@ -118,6 +118,21 @@ its cue has `emphasis` set, and nothing ever set it — so the accent
 was dead in every render. `build-timeline.mjs` now marks every 4th
 caption word as emphasis, so the reference's accent colour actually
 appears in the caption band.
+
+Bring your own key (Slice 6): the page has a "Your Gemini API key"
+box under the prompt. The user pastes their key once; it is saved in
+their browser (localStorage) and sent with each Generate as the
+`geminiKey` form field. The server resolves the key per build —
+request key first, then `GEMINI_API_KEY` env / `phase0/.env` — and
+uses it for that build only: the planner and the Gemini style
+extraction both take the resolved key. The key is never written to
+disk, never logged, and never returned in a response; the build
+response only reports its source as `aiKey: "request" | "server" |
+null`. A malformed request key is ignored (falls back to the server
+key or none); a wrong but well-formed key fails the Gemini calls
+with 400 and the build falls back gracefully — planner to simple,
+style to the ffmpeg fingerprint. The app runs on plain http, so the
+box warns the user to use a key they can revoke.
 There is no preset picker on the page; the reference video or URL is
 enough for reference. (3) Prompt — free text, required; the video's words
 (captions) come from it. Then the big Generate button builds the

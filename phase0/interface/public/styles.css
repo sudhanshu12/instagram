@@ -11,7 +11,7 @@ main { max-width:720px; margin:0 auto; padding:16px 20px 64px; }
 p.hint { margin:0 0 14px; color:var(--muted); font-size:14px; }
 p.hint.center { text-align:center; }
 label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
-input[type=text], textarea { width:100%; background:var(--surface2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 11px; font:inherit; font-size:14px; }
+input[type=text], input[type=password], textarea { width:100%; background:var(--surface2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 11px; font:inherit; font-size:14px; }
 textarea { min-height:70px; resize:vertical; font-family:inherit; }
 #promptText { min-height:140px; }
 input[type=file] { margin:8px 0; }
