@@ -589,6 +589,71 @@ async function extractStyleFromReferenceFfmpeg(refPath) {
   }
 }
 
+// --- Slice 8: watch the reference's cut rhythm ---------------------------
+// Key-free ffmpeg scene detection on the UPLOADED reference video (same
+// select/showinfo mechanism the Slice 5 fingerprint uses for its pace,
+// but keeping the cut TIMESTAMPS, not just a count): cut timestamps
+// become fractions of the reference duration (cap 12 cuts, segments
+// shorter than ~0.8s merged into their neighbour). The fractions are
+// stored on the timeline as editRhythm and applied to kinetic scenes
+// at frame-extraction time (see extractClipFrames): each kinetic scene
+// is cut at the reference's rhythm and its punch-in zoom restarts at
+// every cut. URL-only or no reference → no rhythm (continuous).
+// Never fails the build — any error returns null (continuous).
+async function extractEditRhythm(refPath) {
+  let durationSec = 0;
+  try {
+    const probe = await runCmd("ffprobe", ["-v", "quiet", "-print_format", "json", "-show_format", refPath]);
+    if (probe.code !== 0) throw new Error(`ffprobe exited ${probe.code}`);
+    durationSec = parseFloat(JSON.parse(probe.stdout).format?.duration || 0);
+  } catch (e) {
+    console.warn(`[rhythm] could not probe reference (${e.message}) — continuous`);
+    return null;
+  }
+  if (!(durationSec > 0)) {
+    console.warn("[rhythm] no reference duration — continuous");
+    return null;
+  }
+  let cutTimes = [];
+  try {
+    const scene = await runCmd("ffmpeg", ["-i", refPath, "-map", "0:v:0", "-vf", "select='gt(scene,0.35)',showinfo", "-f", "null", "-"]);
+    for (const line of String(scene.stderr || "").split("\n")) {
+      if (!line.includes("Parsed_showinfo")) continue;
+      const m = line.match(/pts_time:\s*([0-9.]+)/);
+      if (m) cutTimes.push(parseFloat(m[1]));
+    }
+  } catch { cutTimes = []; }
+  // Drop the t≈0 selection (first frame) and anything past the end.
+  cutTimes = cutTimes.filter((t) => t >= 0.1 && t < durationSec - 0.1).sort((a, b) => a - b);
+  // Merge segments shorter than ~0.8s: drop the cut that ends a short
+  // interior segment (its footage joins the next segment) or, for a
+  // short final segment, the last cut (it joins the previous one).
+  // Repeat until every segment is long enough or no cuts remain.
+  let changed = true;
+  while (changed && cutTimes.length > 0) {
+    changed = false;
+    const bounds = [0, ...cutTimes, durationSec];
+    for (let i = 1; i < bounds.length; i++) {
+      if (bounds[i] - bounds[i - 1] < 0.8) {
+        if (i < bounds.length - 1) cutTimes.splice(i - 1, 1);
+        else cutTimes.splice(cutTimes.length - 1, 1);
+        changed = true;
+        break;
+      }
+    }
+  }
+  // Cap at 12 cuts: keep 12 evenly spaced across the list.
+  if (cutTimes.length > 12) {
+    const kept = [];
+    for (let i = 0; i < 12; i++) kept.push(cutTimes[Math.round((i * (cutTimes.length - 1)) / 11)]);
+    cutTimes = [...new Set(kept)].sort((a, b) => a - b);
+  }
+  const cutFractions = cutTimes.map((t) => +(t / durationSec).toFixed(4));
+  const avgShotSeconds = +(durationSec / (cutTimes.length + 1)).toFixed(2);
+  console.log(`[rhythm] ${cutTimes.length} cuts, avg shot ${avgShotSeconds}s`);
+  return { cutFractions, cutCount: cutTimes.length, avgShotSeconds };
+}
+
 // Openverse (Creative Commons, no key needed): first usable direct image
 // for a query, downloaded to destBase + extension (.jpg/.png by magic
 // bytes). Returns { file, source } or null. JPEG preferred, PNG accepted;
@@ -643,10 +708,98 @@ for (const d of [OUT_DIR, UPLOADS_DIR]) mkdirSync(d, { recursive: true });
 // build never fails over it. Frames + clip audio are deleted after the
 // render job finishes (cleanupClipFrames); the raw video and voiceover
 // are never deleted.
+// Slice 8: a kinetic scene with a measured edit rhythm
+// (timeline.editRhythm.cutFractions) is extracted in one segment per
+// rhythm cut (see extractRhythmSegments) so its frame sequence carries
+// the reference's cut boundaries in p.cutFrames; the composition
+// restarts its punch-in zoom at every cut. The footage itself is one
+// continuous take, so the "cut" is the zoom reset — exactly how a
+// punch-in edit works. Any segment failure falls back to one
+// continuous extraction; the audio is always the whole trim (the
+// speaker's words continue across the visual cuts).
+// Extract one trim's frames into outDir (frame-%06d.jpg, 1080x1920,
+// 30fps, JPEG q3). Returns the number of JPEGs written, or -1 when
+// ffmpeg itself failed.
+async function extractTrimFrames(videoPath, startSec, durSec, wantFrames, outDir) {
+  mkdirSync(outDir, { recursive: true });
+  const r = await runCmd("ffmpeg", [
+    "-ss", startSec.toFixed(3), "-i", videoPath,
+    "-t", durSec.toFixed(3), "-map", "0:v:0",
+    "-vf", "fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+    "-frames:v", String(wantFrames), "-q:v", "3",
+    join(outDir, "frame-%06d.jpg"),
+  ]);
+  if (r.code !== 0) return -1;
+  try { return readdirSync(outDir).filter((f) => f.endsWith(".jpg")).length; } catch { return -1; }
+}
+
+// Slice 8 — extract one kinetic scene's trim in one segment per rhythm
+// cut. Boundaries are the rhythm fractions scaled to the scene length;
+// segments shorter than 3 frames are merged away. Each segment is
+// extracted separately (its own ffmpeg call) into a temp dir, padded
+// with copies of its last frame if it came up short, then moved into
+// frameDir with continuous numbering. Returns the cutFrames array
+// (scene-local frame index where each segment starts, [0, ...]) or
+// null when any segment failed (caller falls back to continuous).
+async function extractRhythmSegments(videoPath, startSec, durSec, sceneFrames, rhythm, frameDirPath, timelineId, si) {
+  let bounds = [0, ...rhythm.map((f) => f * durSec), durSec];
+  let merged = true;
+  while (merged && bounds.length > 2) {
+    merged = false;
+    for (let i = 1; i < bounds.length; i++) {
+      if ((bounds[i] - bounds[i - 1]) * 30 < 3) {
+        bounds.splice(i, 1);
+        merged = true;
+        break;
+      }
+    }
+  }
+  if (bounds.length < 2) return null;
+  // Frame counts per segment; the last takes the remainder so the
+  // total is exactly sceneFrames.
+  const counts = bounds.slice(0, -1).map((b, i) => Math.round((bounds[i + 1] - b) * 30));
+  counts[counts.length - 1] += sceneFrames - counts.reduce((a, b) => a + b, 0);
+  if (counts.some((n) => n < 1)) return null;
+  const cutFrames = [0];
+  let global = 0;
+  for (let i = 0; i < counts.length; i++) {
+    const segStart = startSec + bounds[i];
+    const segDur = bounds[i + 1] - bounds[i];
+    const tmpDir = join(REMOTION_PUBLIC, `frames-${timelineId}-${si}-seg${i}`);
+    const got = await extractTrimFrames(videoPath, segStart, segDur, counts[i], tmpDir);
+    if (got < 1) {
+      try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
+      return null;
+    }
+    let files = [];
+    try { files = readdirSync(tmpDir).filter((f) => f.endsWith(".jpg")).sort(); } catch { return null; }
+    // Pad with copies of the last frame if short; drop extras if long.
+    while (files.length < counts[i]) {
+      const pad = `frame-${String(files.length + 1).padStart(6, "0")}.jpg`;
+      try { copyFileSync(join(tmpDir, files[files.length - 1]), join(tmpDir, pad)); } catch { return null; }
+      files.push(pad);
+    }
+    files = files.slice(0, counts[i]);
+    for (const f of files) {
+      global += 1;
+      try { renameSync(join(tmpDir, f), join(frameDirPath, `frame-${String(global).padStart(6, "0")}.jpg`)); } catch { return null; }
+    }
+    try { rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
+    if (i < counts.length - 1) cutFrames.push(global);
+  }
+  if (global !== sceneFrames) return null;
+  return cutFrames.length > 1 ? cutFrames : [0];
+}
+
 async function extractClipFrames(timeline, timelineId) {
   if (!timeline.videoFile || !Array.isArray(timeline.scenes)) return;
   const videoPath = join(REMOTION_PUBLIC, timeline.videoFile);
   const hasVoiceover = Boolean(timeline.audioFile);
+  // Slice 8 rhythm: fractions of the reference duration, measured at
+  // build time; empty/absent → continuous (Slice 7 behaviour).
+  const rhythm = timeline.editRhythm && Array.isArray(timeline.editRhythm.cutFractions)
+    ? timeline.editRhythm.cutFractions.filter((f) => typeof f === "number" && f > 0 && f < 1)
+    : [];
   for (let si = 0; si < timeline.scenes.length; si++) {
     const scene = timeline.scenes[si];
     if (scene.kind !== "video_clip" && scene.kind !== "kinetic") continue;
@@ -659,28 +812,34 @@ async function extractClipFrames(timeline, timelineId) {
       delete p.videoSrc;
       delete p.videoStartSec;
       delete p.videoEndSec;
+      delete p.cutFrames;
     };
     if (!(sceneFrames > 0) || !(startSec >= 0)) { downgrade("bad scene length / trim"); continue; }
     const frameDir = `frames-${timelineId}-${si}`;
     const frameDirPath = join(REMOTION_PUBLIC, frameDir);
     mkdirSync(frameDirPath, { recursive: true });
     const durSec = sceneFrames / 30;
-    const r = await runCmd("ffmpeg", [
-      "-ss", startSec.toFixed(3), "-i", videoPath,
-      "-t", durSec.toFixed(3), "-map", "0:v:0",
-      "-vf", "fps=30,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
-      "-frames:v", String(sceneFrames), "-q:v", "3",
-      join(frameDirPath, "frame-%06d.jpg"),
-    ]);
-    let count = 0;
-    try { count = readdirSync(frameDirPath).filter((f) => f.endsWith(".jpg")).length; } catch { /* fall through */ }
-    if (r.code !== 0 || count !== sceneFrames) {
-      try { rmSync(frameDirPath, { recursive: true, force: true }); } catch { /* best effort */ }
-      downgrade(`frame extraction failed (${count}/${sceneFrames} frames)`);
-      continue;
+    let cutFrames = null;
+    if (scene.kind === "kinetic" && rhythm.length > 0) {
+      cutFrames = await extractRhythmSegments(videoPath, startSec, durSec, sceneFrames, rhythm, frameDirPath, timelineId, si);
+      if (!cutFrames) {
+        // Segment extraction failed — wipe the partial dir and fall
+        // back to one continuous extraction below.
+        try { rmSync(frameDirPath, { recursive: true, force: true }); } catch { /* best effort */ }
+        mkdirSync(frameDirPath, { recursive: true });
+      }
+    }
+    if (!cutFrames) {
+      const count = await extractTrimFrames(videoPath, startSec, durSec, sceneFrames, frameDirPath);
+      if (count !== sceneFrames) {
+        try { rmSync(frameDirPath, { recursive: true, force: true }); } catch { /* best effort */ }
+        downgrade(`frame extraction failed (${count}/${sceneFrames} frames)`);
+        continue;
+      }
     }
     p.frameDir = frameDir;
     p.frameCount = sceneFrames;
+    if (cutFrames) p.cutFrames = cutFrames;
     if (!hasVoiceover) {
       const audioName = `clip-audio-${timelineId}-${si}.mp3`;
       const ar = await runCmd("ffmpeg", [
@@ -1184,6 +1343,13 @@ const server = http.createServer(async (req, res) => {
       } else if (reference?.type === "url") {
         styleNote = "Reference URL is stored only — its style was not analysed.";
       }
+      // Slice 8 — watch the reference's cut rhythm (key-free ffmpeg
+      // scene detection). Only for an uploaded reference file; URL-only
+      // or no reference → no rhythm (continuous). Never fails the build.
+      let editRhythm = null;
+      if (reference?.type === "file" && refPath) {
+        editRhythm = await extractEditRhythm(refPath);
+      }
       // The new UI sends no elements: the build script gets an empty
       // elements object and the prompt as the script.
       const elementsPath = join(UPLOADS_DIR, `${id}-elements.json`);
@@ -1266,9 +1432,14 @@ const server = http.createServer(async (req, res) => {
       if (audioFile) timeline.audioFile = audioFile;
       if (videoFile) timeline.videoFile = videoFile;
       if (styleMode === "reference" && extractedDna) {
-        writeFileSync(join(OUT_DIR, `${id}.style-dna.json`), JSON.stringify(extractedDna, null, 2));
+        // Slice 8 — the measured cut rhythm rides along in the sidecar
+        // (audit trail only; the composition reads cutFrames off the
+        // timeline scenes, not this file).
+        const sidecar = editRhythm ? { ...extractedDna, editRhythm } : extractedDna;
+        writeFileSync(join(OUT_DIR, `${id}.style-dna.json`), JSON.stringify(sidecar, null, 2));
         timeline.styleDNAId = "reference";
       }
+      if (editRhythm) timeline.editRhythm = editRhythm;
       timeline.assets = savedAssets.map(({ name, kind, size, used }) => ({ name, kind, size, used }));
       timeline.planner = planner;
       if (plan) timeline.plan = plan;

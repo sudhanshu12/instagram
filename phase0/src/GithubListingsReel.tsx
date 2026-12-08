@@ -99,6 +99,23 @@ function KineticVideo({ scene, dna, timeline }: { scene: Scene; dna: StyleDNA; t
   const local = Math.max(0, frame - (scene.startFrame ?? 0));
   const frameIdx = Math.min(Math.max(0, local), p.frameCount - 1);
   const frameName = `frame-${String(frameIdx + 1).padStart(6, "0")}.jpg`;
+  // Slice 8 — punch-in zoom keyed to the reference's cut rhythm
+  // (p.cutFrames: scene-local frame indices where each segment starts).
+  // Within a segment the scale ramps 1.0 → 1.15 over the first ~10
+  // frames, holds, and snaps back to 1.0 at the next cut — the cut
+  // masks the reset, exactly how a punch-in edit works. No cutFrames
+  // (or [0] only) means no zoom at all: Slice 7 behaviour, unchanged.
+  const rawCuts = (p as Record<string, unknown>).cutFrames;
+  const cutFrames = Array.isArray(rawCuts)
+    ? rawCuts.filter((n) => typeof n === "number" && n >= 0).sort((a, b) => a - b)
+    : [];
+  const hasCuts = cutFrames.length > 1;
+  let segStart = 0;
+  if (hasCuts) for (const cf of cutFrames) if (cf <= local) segStart = cf;
+  const segLocal = Math.max(0, local - segStart);
+  const zoom = hasCuts
+    ? interpolate(segLocal, [0, 10], [1, 1.15], { extrapolateRight: "clamp" })
+    : 1;
   const cap = dna.captionStyle;
   // Caption words of THIS scene only: cues whose start falls inside
   // the scene's frame range. The global WordTimedCaptions is suppressed
@@ -136,7 +153,9 @@ function KineticVideo({ scene, dna, timeline }: { scene: Scene; dna: StyleDNA; t
         <Img
           src={staticFile(`${p.frameDir}/${frameName}`)}
           // objectFit cover = uniform scaling only, never stretched.
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+          // Slice 8: the punch-in zoom scales the video only (the
+          // kinetic captions are a sibling, outside the Sequence).
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", transform: `scale(${zoom})` }}
         />
         {/* Clip audio: only present when no voiceover was uploaded
             (a voiceover is the only audio then, so no clip audio is

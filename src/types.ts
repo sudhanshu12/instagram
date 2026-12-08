@@ -104,9 +104,12 @@ export interface SceneAudio {
  *  (ffmpeg-extracted frames + clip audio) instead of playing the raw
  *  video — see phase0/interface/server.mjs extractClipFrames.
  *  Slice 7: kinetic scenes reuse exactly the same props (they play the
- *  raw video full-bleed with giant kinetic captions over it). */
+ *  raw video full-bleed with giant kinetic captions over it).
+ *  Slice 8: kinetic scenes cut at the reference's rhythm also carry
+ *  cutFrames — scene-local frame indices where each segment starts
+ *  ([0, ...]); the composition restarts its punch-in zoom there. */
 export type SceneProps =
-  | { headline?: string; subhead?: string; speakerSrc?: string; imageSrc?: string; videoSrc?: string; videoStartSec?: number; videoEndSec?: number; frameDir?: string; frameCount?: number; audioSrc?: string }
+  | { headline?: string; subhead?: string; speakerSrc?: string; imageSrc?: string; videoSrc?: string; videoStartSec?: number; videoEndSec?: number; frameDir?: string; frameCount?: number; audioSrc?: string; cutFrames?: number[] }
   | {
       url: string;
       title: string;
@@ -166,6 +169,12 @@ export interface ProjectTimeline {
   /** Copy of the user's raw video in Remotion's public/ (public/raw-<id>.<ext>),
    *  the file video_clip scenes play. Unset for image-only input. */
   videoFile?: string;
+  /** Slice 8: the uploaded reference's cut rhythm, measured with ffmpeg
+   *  scene detection at build time. cutFractions are fractions of the
+   *  reference duration; kinetic scenes are cut at those fractions
+   *  (scaled to the scene length) — see server.mjs extractEditRhythm
+   *  and extractRhythmSegments. Absent/empty → continuous footage. */
+  editRhythm?: { cutFractions: number[]; cutCount: number; avgShotSeconds: number };
   /** The raw video the timeline was built from (ffprobe at build time).
    *  durationSec is the FULL video length; the timeline itself is capped
    *  at 27s (durationFrames). sourceFps is the camera frame rate. */

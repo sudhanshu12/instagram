@@ -251,6 +251,55 @@ with pink/yellow emphasis words and wrapped lines that fit. Test B
 (image-only) stays all-speaker, QA 7/7. Test C (`--simple` CLI)
 builds exactly video_clip / kinetic / video_clip.
 
+Cut rhythm + punch-in zooms (Slice 8): the kinetic scene matched
+the reference's look but not its editing — the reference cuts fast
+between shots while the reel played one continuous take. The server
+now watches the uploaded reference's cuts with key-free ffmpeg
+scene detection (`select='gt(scene,0.35)',showinfo`, timestamps
+from `pts_time:`) in `extractEditRhythm`: cut timestamps become
+fractions of the reference duration, capped at 12 cuts, segments
+shorter than ~0.8 s merged into their neighbour. The result is
+stored as `timeline.editRhythm` (`{ cutFractions, cutCount,
+avgShotSeconds }`) and rides along in the style-dna sidecar when
+one is written. At frame-extraction time, a kinetic scene with a
+rhythm is extracted in one segment per cut (`extractRhythmSegments`):
+each segment is its own ffmpeg call, padded with copies of its last
+frame if it came up short, then moved into the same `frameDir` with
+continuous numbering; `p.cutFrames` records the scene-local frame
+index where each segment starts. The audio stays the whole trim —
+the speaker's words continue across the visual cuts. Any segment
+failure falls back to one continuous extraction; a failed scene
+still downgrades to a speaker card. The composition
+(`KineticVideo`) adds a punch-in zoom keyed to `cutFrames`: within
+a segment the video scale ramps 1.0 → 1.15 over the first ~10
+frames, holds, and snaps back to 1.0 at the next cut — the cut
+masks the reset, exactly how a punch-in edit works. The zoom
+applies to the video `<Img>` only, never the captions. No
+`cutFrames` (or `[0]` only) means no zoom at all: Slice 7
+behaviour, unchanged. URL-only or no reference means no rhythm
+(a pasted URL is still stored only, never analysed), and a
+single-shot reference measures zero cuts, so both stay continuous.
+Verified 2026-12-08 locally with the user's real raw (30 s trim) +
+reference videos and the extracted DNA shimmed in
+(`REEL_STYLE_SHIM`). First, the reference itself measures 2 cuts
+(11.61 s, 20.25 s), not the fast-cut rhythm assumed — its pace
+comes from the kinetic text and a whip-pan, so avgShotSeconds is
+11.89; the transfer still works (3 segments, 2 zoom resets). Test A
+build: `editRhythm` {cutFractions [0.3256, 0.5679], cutCount 2,
+avgShotSeconds 11.89} on the timeline and in the style-dna sidecar;
+kinetic scene carries `cutFrames` [0, 172, 300] (527 frames);
+render QA 7/7. Frame-difference analysis across the middle scene:
+the diff spikes to 27.46 at the first cut boundary and 28.60 at
+the second (baseline median 2.23), holds ~7 during the 10-frame
+zoom ramp after each cut, then returns to baseline — the two cuts
+are the 2nd and 3rd largest diffs in the middle; the largest
+(66.97) is the kinetic→outro scene change, and a 24.66 spike is a
+giant caption word popping in. Pink in 18/18 middle frames,
+yellow in 18/18 (Slice 7 holds). Test B (7.1 s one-shot
+reference): 0 cuts, avgShotSeconds 7.1, kinetic continuous with
+no `cutFrames`, render QA 7/7. Test C (image-only): single
+speaker scene, no kinetic, no crash, render QA 7/7.
+
 Colour range (Slice 4.1): the extracted JPEG frames are full-range,
 so a render can still come out `yuvj420p` even with
 `--pixel-format=yuv420p` (local renders come out `yuv420p`, so this

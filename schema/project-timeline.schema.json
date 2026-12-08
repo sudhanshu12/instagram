@@ -40,6 +40,26 @@
       "minimum": 1,
       "type": "integer"
     },
+    "editRhythm": {
+      "description": "Slice 8: the uploaded reference's cut rhythm, measured with ffmpeg scene detection at build time. Kinetic scenes are cut at cutFractions (scaled to the scene length). Absent means continuous footage.",
+      "properties": {
+        "avgShotSeconds": {
+          "type": "number"
+        },
+        "cutCount": {
+          "type": "integer"
+        },
+        "cutFractions": {
+          "items": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "exports": {
       "items": {
         "additionalProperties": false,
@@ -163,11 +183,19 @@
             ]
           },
           "props": {
-            "description": "Card-specific props. See src/types.ts SceneProps. No colours/fonts here \u2014 those come from StyleDNA. Slice 4: video_clip scenes carry frameDir/frameCount/audioSrc (ffmpeg-extracted frames + clip audio) instead of playing the raw video. Slice 7: kinetic scenes reuse the same props (raw video full-bleed with giant kinetic captions over it).",
+            "description": "Card-specific props. See src/types.ts SceneProps. No colours/fonts here \u2014 those come from StyleDNA. Slice 4: video_clip scenes carry frameDir/frameCount/audioSrc (ffmpeg-extracted frames + clip audio) instead of playing the raw video. Slice 7: kinetic scenes reuse the same props (raw video full-bleed with giant kinetic captions over it). Slice 8: kinetic scenes cut at the reference's rhythm also carry cutFrames (scene-local frame indices where each segment starts).",
             "properties": {
               "audioSrc": {
                 "description": "Slice 4: clip-audio MP3 in Remotion's public/ (clip-audio-<id>-<scene>.mp3), extracted from the raw video when no voiceover exists.",
                 "type": "string"
+              },
+              "cutFrames": {
+                "description": "Slice 8: scene-local frame indices where each rhythm segment starts ([0, ...]) — the composition restarts its punch-in zoom at every entry. Absent or [0] means continuous footage.",
+                "items": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
               },
               "frameCount": {
                 "description": "Slice 4: number of extracted frames in frameDir; equals the scene length in frames.",
