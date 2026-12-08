@@ -192,7 +192,7 @@ keeps the original file — the job never fails over this step.
 
 AI planner (Slice 1): when a Gemini key is set (`GEMINI_API_KEY`
 env var or `phase0/.env` — gitignored, never logged or returned),
-Generate asks Gemini 2.5 Flash to plan the video from the prompt
+Generate asks Gemini 3.5 Flash Lite to plan the video from the prompt
 (scenes, script, photo searches) and the build uses `--plan` instead
 of `--simple`. The planner is told the reel must open and close on
 the user's real footage: with a raw video, the first and last planned

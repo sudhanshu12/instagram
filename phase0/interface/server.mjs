@@ -116,7 +116,7 @@ async function planWithGemini(prompt, durationSec, hasVideo, styleNote = null) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60000);
   try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -154,6 +154,10 @@ async function planWithGemini(prompt, durationSec, hasVideo, styleNote = null) {
 // Test hook: REEL_STYLE_SHIM=<path to a {dna, summary} JSON file> skips
 // the Gemini call and validates the canned response instead, so the full
 // server path can be tested without a key. Off unless the env var is set.
+// Gemini model for planner + style extraction. The 2.5 Flash model was
+// retired for new keys (404 NOT_FOUND, 2026-12-08); 3.5-flash-lite is
+// Google's recommended replacement and is verified live for both calls.
+const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const SAFE_FONTS = new Set(["Inter", "Georgia", "Courier New", "Arial", "JetBrains Mono", "system-ui", "sans-serif", "serif", "monospace"]);
 function sanitizeFont(value, fallback) {
   if (typeof value !== "string") return fallback;
@@ -325,7 +329,7 @@ async function extractStyleFromReference(refPath) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 90000);
     try {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
