@@ -1,8 +1,10 @@
 import React, { useMemo, useRef, useState } from "react";
 import { Player, type PlayerRef } from "@remotion/player";
 import {
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Circle,
   Download,
   Eye,
   Film,
@@ -424,8 +426,9 @@ export function App() {
 
           <button
             type="button"
+            disabled={!hasCreatedOnce}
             onClick={() => setExportOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#7C5CFF] to-[#00B4D8] px-4 py-1.5 text-xs font-bold text-white shadow-lg shadow-[#7C5CFF]/20 hover:brightness-110 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#7C5CFF] to-[#00B4D8] px-4 py-1.5 text-xs font-bold text-white shadow-lg shadow-[#7C5CFF]/20 hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             Export MP4
@@ -783,147 +786,224 @@ export function App() {
             </div>
           )}
 
-          {/* Optional Collapsed Fine-Tuning Drawer */}
-          <div className="rounded-2xl border border-[#222230] bg-[#101017]">
-            <button
-              type="button"
-              onClick={() => setShowAdvanced((v) => !v)}
-              className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-medium text-[#9A9AA8] hover:text-white cursor-pointer"
-            >
-              <span>Customize Beats & Captions (optional)</span>
-              {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-            {showAdvanced && (
-              <div className="border-t border-[#222230] p-4 space-y-3">
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAdvancedTab("beats")}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                      advancedTab === "beats"
-                        ? "bg-[#7C5CFF] text-white"
-                        : "bg-[#181822] text-[#9A9AA8]"
-                    }`}
-                  >
-                    Beats ({timeline.scenes.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAdvancedTab("captions")}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
-                      advancedTab === "captions"
-                        ? "bg-[#7C5CFF] text-white"
-                        : "bg-[#181822] text-[#9A9AA8]"
-                    }`}
-                  >
-                    Captions ({timeline.captions.length})
-                  </button>
-                </div>
+          {/* Optional Collapsed Fine-Tuning Drawer (only after reel is generated) */}
+          {hasCreatedOnce && (
+            <div className="rounded-2xl border border-[#222230] bg-[#101017]">
+              <button
+                type="button"
+                onClick={() => setShowAdvanced((v) => !v)}
+                className="w-full flex items-center justify-between px-4 py-2.5 text-xs font-medium text-[#9A9AA8] hover:text-white cursor-pointer"
+              >
+                <span>Customize Beats & Captions (optional)</span>
+                {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </button>
+              {showAdvanced && (
+                <div className="border-t border-[#222230] p-4 space-y-3">
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAdvancedTab("beats")}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                        advancedTab === "beats"
+                          ? "bg-[#7C5CFF] text-white"
+                          : "bg-[#181822] text-[#9A9AA8]"
+                      }`}
+                    >
+                      Beats ({timeline.scenes.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdvancedTab("captions")}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${
+                        advancedTab === "captions"
+                          ? "bg-[#7C5CFF] text-white"
+                          : "bg-[#181822] text-[#9A9AA8]"
+                      }`}
+                    >
+                      Captions ({timeline.captions.length})
+                    </button>
+                  </div>
 
-                {advancedTab === "beats" ? (
-                  <StoryboardPanel
-                    timeline={timeline}
-                    selectedSceneId={selectedSceneId}
-                    onSelectScene={handleSelectScene}
-                    onUpdateTimeline={setTimeline}
-                    assets={assets}
-                  />
-                ) : (
-                  <CaptionsPanel
-                    timeline={timeline}
-                    styleDNA={styleDNA}
-                    onUpdateTimeline={setTimeline}
-                    onSeekFrame={(f) => playerRef.current?.seekTo(f)}
-                  />
-                )}
-              </div>
-            )}
-          </div>
+                  {advancedTab === "beats" ? (
+                    <StoryboardPanel
+                      timeline={timeline}
+                      selectedSceneId={selectedSceneId}
+                      onSelectScene={handleSelectScene}
+                      onUpdateTimeline={setTimeline}
+                      assets={assets}
+                    />
+                  ) : (
+                    <CaptionsPanel
+                      timeline={timeline}
+                      styleDNA={styleDNA}
+                      onUpdateTimeline={setTimeline}
+                      onSeekFrame={(f) => playerRef.current?.seekTo(f)}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
-        {/* RIGHT: Live Remotion Preview + Quick Tweaks */}
+        {/* RIGHT: Appears once generated (clean waiting state before) */}
         <section className="lg:col-span-6 lg:sticky lg:top-[76px] space-y-4">
-          <div className="rounded-2xl border border-[#262635] bg-[#111118] p-4 flex flex-col items-center">
-            <div className="w-full flex items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-2">
-                <Play className="w-3.5 h-3.5 text-[#22C55E]" />
-                <span className="text-xs font-semibold text-white">
-                  {hasCreatedOnce ? "Your Generated Reel" : "Remotion Preview"}
-                </span>
-                <span className="text-[11px] font-mono-code text-[#8E8E9E]">
-                  {dim.width}×{dim.height} · {(totalFrames / (timeline.fps || 30)).toFixed(1)}s
-                </span>
-              </div>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#191924] border border-[#2A2A3B] text-[#C8C8D8]">
-                {styleDNA.name}
-              </span>
-            </div>
-
-            <div
-              className="w-full flex justify-center items-center rounded-xl bg-[#07070B] border border-[#22222F] p-3 overflow-hidden"
-              style={{ minHeight: aspect === "16:9" ? 280 : 490 }}
-            >
+          {!hasCreatedOnce ? (
+            <div className="rounded-2xl border border-[#262635] bg-[#111118] p-6 flex flex-col items-center justify-center text-center min-h-[540px]">
               <div
-                className="relative rounded-xl overflow-hidden shadow-2xl border border-white/10"
+                className="rounded-2xl border border-dashed border-[#2C2C3E] bg-[#09090F] flex flex-col items-center justify-center p-6 space-y-5"
                 style={{
-                  width: aspect === "9:16" ? 285 : aspect === "4:5" ? 340 : "100%",
-                  maxWidth: aspect === "16:9" ? 560 : undefined,
+                  width: aspect === "9:16" ? 290 : aspect === "4:5" ? 340 : "100%",
+                  maxWidth: aspect === "16:9" ? 540 : undefined,
                   aspectRatio: `${dim.width} / ${dim.height}`,
                 }}
               >
-                <Player
-                  ref={playerRef}
-                  component={ReelComposition as unknown as React.ComponentType<Record<string, unknown>>}
-                  inputProps={playerInputProps as unknown as Record<string, unknown>}
-                  durationInFrames={totalFrames}
-                  compositionWidth={dim.width}
-                  compositionHeight={dim.height}
-                  fps={timeline.fps || 30}
-                  style={{ width: "100%", height: "100%" }}
-                  controls
-                  initiallyShowControls
-                  loop
-                  acknowledgeRemotionLicense
-                />
+                {isCreating ? (
+                  <>
+                    <Loader2 className="w-8 h-8 text-[#7C5CFF] animate-spin" />
+                    <div>
+                      <div className="text-sm font-semibold text-white">Creating your reel…</div>
+                      <div className="text-xs text-[#8E8E9E] mt-1">
+                        Syncing footage, captions, and style tokens in Remotion
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="w-12 h-12 rounded-2xl bg-[#161622] border border-[#2A2A3B] flex items-center justify-center">
+                      <Film className="w-5 h-5 text-[#7C5CFF]" />
+                    </div>
+                    <div>
+                      <div className="text-sm font-semibold text-white">
+                        Your generated reel will appear here
+                      </div>
+                      <p className="text-xs text-[#8E8E9E] mt-1">
+                        Add your inputs on the left and click <b>Create Reel</b>.
+                      </p>
+                    </div>
+
+                    <div className="w-full space-y-2 text-left pt-1">
+                      <div className="flex items-center gap-2 text-xs rounded-lg border border-[#222230] bg-[#12121A] px-3 py-2">
+                        {hasMedia ? (
+                          <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-[#5A5A6E] shrink-0" />
+                        )}
+                        <span className={hasMedia ? "text-white" : "text-[#8E8E9E]"}>
+                          1. Raw footage {firstRawVideo ? `(${firstRawVideo.name})` : "(pending)"}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 text-xs rounded-lg border border-[#222230] bg-[#12121A] px-3 py-2">
+                        {reference ? (
+                          <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-[#7C5CFF] shrink-0" />
+                        )}
+                        <span className="text-white truncate">
+                          2. Style: {reference ? reference.name : `${styleDNA.name} preset`}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2 text-xs rounded-lg border border-[#222230] bg-[#12121A] px-3 py-2">
+                        {prompt.trim() ? (
+                          <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-[#5A5A6E] shrink-0" />
+                        )}
+                        <span className={prompt.trim() ? "text-white" : "text-[#8E8E9E]"}>
+                          3. Prompt {prompt.trim() ? "ready" : "(pending)"}
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
+          ) : (
+            <>
+              <div className="rounded-2xl border border-[#262635] bg-[#111118] p-4 flex flex-col items-center">
+                <div className="w-full flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2">
+                    <Play className="w-3.5 h-3.5 text-[#22C55E]" />
+                    <span className="text-xs font-semibold text-white">Your Generated Reel</span>
+                    <span className="text-[11px] font-mono-code text-[#8E8E9E]">
+                      {dim.width}×{dim.height} · {(totalFrames / (timeline.fps || 30)).toFixed(1)}s
+                    </span>
+                  </div>
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#191924] border border-[#2A2A3B] text-[#C8C8D8]">
+                    {styleDNA.name}
+                  </span>
+                </div>
 
-            <div className="w-full flex items-center justify-between gap-3 mt-3">
-              <div className="flex items-center gap-1.5 overflow-x-auto py-1">
-                {timeline.scenes.map((s, i) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => handleSelectScene(s)}
-                    className={`shrink-0 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
-                      selectedSceneId === s.id
-                        ? "border-[#7C5CFF] bg-[#7C5CFF]/20 text-white"
-                        : "border-[#252534] bg-[#171720] text-[#9A9AA8] hover:text-white"
-                    }`}
+                <div
+                  className="w-full flex justify-center items-center rounded-xl bg-[#07070B] border border-[#22222F] p-3 overflow-hidden"
+                  style={{ minHeight: aspect === "16:9" ? 280 : 490 }}
+                >
+                  <div
+                    className="relative rounded-xl overflow-hidden shadow-2xl border border-white/10"
+                    style={{
+                      width: aspect === "9:16" ? 285 : aspect === "4:5" ? 340 : "100%",
+                      maxWidth: aspect === "16:9" ? 560 : undefined,
+                      aspectRatio: `${dim.width} / ${dim.height}`,
+                    }}
                   >
-                    #{i + 1} {s.kind === "kinetic" ? "kinetic" : s.beat}
+                    <Player
+                      ref={playerRef}
+                      component={
+                        ReelComposition as unknown as React.ComponentType<Record<string, unknown>>
+                      }
+                      inputProps={playerInputProps as unknown as Record<string, unknown>}
+                      durationInFrames={totalFrames}
+                      compositionWidth={dim.width}
+                      compositionHeight={dim.height}
+                      fps={timeline.fps || 30}
+                      style={{ width: "100%", height: "100%" }}
+                      controls
+                      loop
+                      acknowledgeRemotionLicense
+                    />
+                  </div>
+                </div>
+
+                <div className="w-full flex items-center justify-between gap-3 mt-3">
+                  <div className="flex items-center gap-1.5 overflow-x-auto py-1">
+                    {timeline.scenes.map((s, i) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => handleSelectScene(s)}
+                        className={`shrink-0 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                          selectedSceneId === s.id
+                            ? "border-[#7C5CFF] bg-[#7C5CFF]/20 text-white"
+                            : "border-[#252534] bg-[#171720] text-[#9A9AA8] hover:text-white"
+                        }`}
+                      >
+                        #{i + 1} {s.kind === "kinetic" ? "kinetic" : s.beat}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setExportOpen(true)}
+                    className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#22C55E] px-3.5 py-1.5 text-xs font-bold text-[#07160C] hover:brightness-110 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download MP4
                   </button>
-                ))}
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setExportOpen(true)}
-                className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#22C55E] px-3.5 py-1.5 text-xs font-bold text-[#07160C] hover:brightness-110 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Download MP4
-              </button>
-            </div>
-          </div>
-
-          <RevisionChatBox
-            history={revisionHistory}
-            onApplyRevision={handleApplyRevision}
-            onUndo={handleUndo}
-            canUndo={undoStack.length > 0}
-            isApplying={isRevising}
-          />
+              <RevisionChatBox
+                history={revisionHistory}
+                onApplyRevision={handleApplyRevision}
+                onUndo={handleUndo}
+                canUndo={undoStack.length > 0}
+                isApplying={isRevising}
+              />
+            </>
+          )}
         </section>
       </main>
 
