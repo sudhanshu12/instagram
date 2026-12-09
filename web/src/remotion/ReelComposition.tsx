@@ -78,15 +78,17 @@ function SyncedBlobVideo({
   muted,
   zoom = 1,
   visible,
+  isPlaying,
 }: {
   src: string;
   targetTimeSec: number;
   muted: boolean;
   zoom?: number;
   visible: boolean;
+  isPlaying: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const lastSyncRef = useRef<number>(-1);
+  const lastTargetRef = useRef<number>(-1);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -96,20 +98,47 @@ function SyncedBlobVideo({
 
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !visible) return;
+    if (!v) return;
+    if (!visible) {
+      if (!v.paused) v.pause();
+      return;
+    }
+
     const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 9999;
     const clamped = Math.max(0, Math.min(targetTimeSec, Math.max(0, dur - 0.04)));
 
-    // Only seek when drift > 0.2s or on first mount / scrub jump
-    if (Math.abs(v.currentTime - clamped) > 0.2 || Math.abs(lastSyncRef.current - clamped) > 0.35) {
-      try {
-        v.currentTime = clamped;
-      } catch {
-        // Ignore seek before metadata ready; onLoadedMetadata will sync
+    if (isPlaying) {
+      // Detect scene jump or large scrub (>0.45s drift) while playing smoothly
+      const jumped =
+        lastTargetRef.current < 0 ||
+        Math.abs(clamped - lastTargetRef.current) > 0.35 ||
+        Math.abs(v.currentTime - clamped) > 0.45;
+      if (jumped) {
+        try {
+          v.currentTime = clamped;
+        } catch {
+          // ignore if metadata not ready
+        }
+      }
+      if (v.paused) {
+        v.play().catch(() => {
+          // Autoplay with audio may be blocked before user gesture; fallback muted play
+          v.muted = true;
+          v.play().catch(() => {});
+        });
+      }
+    } else {
+      if (!v.paused) v.pause();
+      if (Math.abs(v.currentTime - clamped) > 0.05) {
+        try {
+          v.currentTime = clamped;
+        } catch {
+          // ignore
+        }
       }
     }
-    lastSyncRef.current = clamped;
-  }, [targetTimeSec, visible]);
+    lastTargetRef.current = clamped;
+  }, [targetTimeSec, visible, isPlaying]);
 
   return (
     <video
@@ -922,6 +951,7 @@ export const ReelComposition: React.FC<ReelInputProps> = ({ styleDNA, timeline, 
             muted={hasVoiceover}
             zoom={zoom}
             visible={showRawVideo}
+            isPlaying={Boolean(mediaUrls?.isPlaying)}
           />
         </div>
       )}

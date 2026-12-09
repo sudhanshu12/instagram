@@ -446,8 +446,8 @@ export async function extractStyleFromVideoFile(
   const vw = video.videoWidth || 1080;
   const vh = video.videoHeight || 1920;
 
-  // Sample 12 evenly spaced frames (~3-4s total) for fast cut + color analysis
-  const sampleCount = 12;
+  // Sample 8 evenly spaced frames (~2-3s total even on large 85MB+ videos)
+  const sampleCount = 8;
   const smallCanvas = document.createElement("canvas");
   smallCanvas.width = 48;
   smallCanvas.height = 48;

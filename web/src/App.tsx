@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Player, type PlayerRef } from "@remotion/player";
 import {
   CheckCircle2,
@@ -73,13 +73,19 @@ async function readAssetMetadata(
       const v = document.createElement("video");
       v.src = url;
       v.preload = "metadata";
-      v.onloadedmetadata = () =>
+      const timer = window.setTimeout(() => resolve({}), 5000);
+      v.onloadedmetadata = () => {
+        window.clearTimeout(timer);
         resolve({
           durationSec: Number.isFinite(v.duration) ? v.duration : undefined,
           width: v.videoWidth || undefined,
           height: v.videoHeight || undefined,
         });
-      v.onerror = () => resolve({});
+      };
+      v.onerror = () => {
+        window.clearTimeout(timer);
+        resolve({});
+      };
     });
   }
   if (kind === "audio") {
@@ -87,16 +93,29 @@ async function readAssetMetadata(
       const a = document.createElement("audio");
       a.src = url;
       a.preload = "metadata";
-      a.onloadedmetadata = () =>
+      const timer = window.setTimeout(() => resolve({}), 5000);
+      a.onloadedmetadata = () => {
+        window.clearTimeout(timer);
         resolve({ durationSec: Number.isFinite(a.duration) ? a.duration : undefined });
-      a.onerror = () => resolve({});
+      };
+      a.onerror = () => {
+        window.clearTimeout(timer);
+        resolve({});
+      };
     });
   }
   return new Promise((resolve) => {
     const img = new Image();
     img.src = url;
-    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-    img.onerror = () => resolve({});
+    const timer = window.setTimeout(() => resolve({}), 5000);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      resolve({});
+    };
   });
 }
 
@@ -134,6 +153,7 @@ export function App() {
   );
   const [hasCreatedOnce, setHasCreatedOnce] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [isPlayerPlaying, setIsPlayerPlaying] = useState(false);
   const [buildStatus, setBuildStatus] = useState<string | null>(null);
 
   // Optional fine-tuning drawer (hidden by default to keep UI super simple)
@@ -233,7 +253,11 @@ export function App() {
     const firstVideo = assets.find((a) => a.kind === "video");
     const firstAudio = assets.find((a) => a.kind === "audio");
     const firstImage = assets.find((a) => a.kind === "image");
-    const effectivePrompt = prompt.trim() || SAMPLE_SCRIPT;
+    const effectivePrompt =
+      prompt.trim() ||
+      (firstVideo
+        ? "Watch how this works. Here is the main takeaway. Follow for more."
+        : SAMPLE_SCRIPT);
 
     setIsCreating(true);
     setBuildStatus(null);
@@ -349,6 +373,22 @@ export function App() {
   const firstVoiceover = assets.find((a) => a.kind === "audio");
   const hasMedia = assets.some((a) => a.kind === "video" || a.kind === "image");
 
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || !hasCreatedOnce) return;
+    const onPlay = () => setIsPlayerPlaying(true);
+    const onPause = () => setIsPlayerPlaying(false);
+    const onEnded = () => setIsPlayerPlaying(false);
+    player.addEventListener("play", onPlay);
+    player.addEventListener("pause", onPause);
+    player.addEventListener("ended", onEnded);
+    return () => {
+      player.removeEventListener("play", onPlay);
+      player.removeEventListener("pause", onPause);
+      player.removeEventListener("ended", onEnded);
+    };
+  }, [hasCreatedOnce]);
+
   const playerInputProps: ReelInputProps = useMemo(() => {
     const imagesByKey: Record<string, string> = {};
     assets
@@ -364,9 +404,10 @@ export function App() {
         voiceoverUrl: firstVoiceover?.url,
         imagesByKey,
         showSafeZones,
+        isPlaying: isPlayerPlaying,
       },
     };
-  }, [styleDNA, timeline, assets, firstRawVideo?.url, firstVoiceover?.url, showSafeZones]);
+  }, [styleDNA, timeline, assets, firstRawVideo?.url, firstVoiceover?.url, showSafeZones, isPlayerPlaying]);
 
   const totalFrames = Math.max(
     30,
@@ -769,9 +810,11 @@ export function App() {
             )}
             {isCreating
               ? "Creating Reel…"
-              : hasMedia
-                ? "Create Reel with Remotion"
-                : "Create Reel Preview"}
+              : isExtractingStyle
+                ? "Analyzing style reference…"
+                : hasMedia
+                  ? "Create Reel with Remotion"
+                  : "Create Reel Preview"}
           </button>
 
           {!hasMedia && (

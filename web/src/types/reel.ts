@@ -160,6 +160,7 @@ export interface ReelInputProps {
     voiceoverUrl?: string;
     imagesByKey?: Record<string, string>;
     showSafeZones?: boolean;
+    isPlaying?: boolean;
   };
 }
 

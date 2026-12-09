@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Code2,
@@ -158,6 +158,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [showJson, setShowJson] = useState(false);
   const [phase0Status, setPhase0Status] = useState<string | null>(null);
+  const autoKeyRef = useRef<string>("");
+
+  const currentRenderKey = `${timeline.id}:${styleDNA.name}:${timeline.width}x${timeline.height}:${timeline.scenes.length}`;
+
+  useEffect(() => {
+    if (open && !rendering && autoKeyRef.current !== currentRenderKey) {
+      autoKeyRef.current = currentRenderKey;
+      void startBrowserRender();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, currentRenderKey]);
 
   if (!open) return null;
 
