@@ -114,6 +114,7 @@ export function App() {
   const [reference, setReference] = useState<StyleReferenceItem | null>(null);
   const [refDragOver, setRefDragOver] = useState(false);
   const [isExtractingStyle, setIsExtractingStyle] = useState(false);
+  const [styleError, setStyleError] = useState<string | null>(null);
 
   // 3. Prompt (+ optional BYOK Gemini key)
   const [prompt, setPrompt] = useState<string>("");
@@ -187,8 +188,12 @@ export function App() {
 
   const handleUploadReference = async (file: File) => {
     const kind = classifyFileKind(file);
-    if (kind !== "video" && kind !== "image") return;
+    if (kind !== "video" && kind !== "image") {
+      setStyleError(`Unsupported reference file: ${file.name}`);
+      return;
+    }
     setIsExtractingStyle(true);
+    setStyleError(null);
     try {
       if (reference?.url) URL.revokeObjectURL(reference.url);
       const extracted =
@@ -202,6 +207,8 @@ export function App() {
         styleDNAId: extracted.dna.name,
         editRhythm: extracted.editRhythm ?? prev.editRhythm,
       }));
+    } catch (e: any) {
+      setStyleError(e?.message || "Could not analyze reference media. Using current style.");
     } finally {
       setIsExtractingStyle(false);
     }
@@ -289,6 +296,8 @@ export function App() {
         playerRef.current?.seekTo(0);
         playerRef.current?.play();
       }, 60);
+    } catch (e: any) {
+      setBuildStatus(`Error creating reel: ${e?.message || "unknown error"}`);
     } finally {
       setIsCreating(false);
     }
@@ -644,6 +653,12 @@ export function App() {
               </div>
             )}
 
+            {styleError && (
+              <div className="rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+                {styleError}
+              </div>
+            )}
+
             {/* Quick preset fallback strip when no reference uploaded */}
             {!reference && (
               <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
@@ -866,6 +881,7 @@ export function App() {
                   fps={timeline.fps || 30}
                   style={{ width: "100%", height: "100%" }}
                   controls
+                  initiallyShowControls
                   loop
                   acknowledgeRemotionLicense
                 />
@@ -917,6 +933,7 @@ export function App() {
         styleDNA={styleDNA}
         timeline={timeline}
         rawVideoUrl={firstRawVideo?.url}
+        voiceoverUrl={firstVoiceover?.url}
       />
     </div>
   );

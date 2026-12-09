@@ -246,33 +246,59 @@ function analyzePixelsToDNA(
   let accent: [number, number, number] | null = null;
   let highlight: [number, number, number] | null = null;
 
-  for (const minSat of [0.58, 0.42, 0.28]) {
+  const boostContrast = (rgb: [number, number, number]): [number, number, number] => {
+    const l = lumaOf(rgb);
+    if (!isLight && l < 115) {
+      const t = Math.min(0.65, (145 - l) / Math.max(1, 255 - l));
+      return snapRgb(mixRgb(rgb, [255, 255, 255], t));
+    }
+    if (isLight && l > 155) {
+      const t = Math.min(0.55, (l - 125) / Math.max(1, l));
+      return snapRgb(mixRgb(rgb, [0, 0, 0], t));
+    }
+    return rgb;
+  };
+
+  for (const minSat of [0.55, 0.4, 0.25]) {
     const satClusters = poolList
-      .filter((c) => satOf(c.mean) > minSat && lumaOf(c.mean) >= 35 && lumaOf(c.mean) <= 225)
-      .sort((a, b) => b.count * satOf(b.mean) - a.count * satOf(a.mean));
+      .filter((c) => {
+        const l = lumaOf(c.mean);
+        const s = satOf(c.mean);
+        return s > minSat && (isLight ? l >= 30 && l <= 185 : l >= 70 && l <= 235);
+      })
+      .sort((a, b) => {
+        const scoreA = Math.pow(satOf(a.mean), 2) * Math.abs(lumaOf(a.mean) - bgLuma) * Math.log(a.count + 2);
+        const scoreB = Math.pow(satOf(b.mean), 2) * Math.abs(lumaOf(b.mean) - bgLuma) * Math.log(b.count + 2);
+        return scoreB - scoreA;
+      });
     if (satClusters.length > 0) {
-      accent = snapRgb(satClusters[0].mean);
-      const second = satClusters.find(
-        (c) => Math.abs(hueOf(c.mean) - hueOf(accent!)) > 35 && Math.abs(hueOf(c.mean) - hueOf(accent!)) < 325
-      );
-      if (second) highlight = snapRgb(second.mean);
+      accent = boostContrast(snapRgb(satClusters[0].mean));
+      const second = satClusters.find((c) => {
+        const dh = Math.abs(hueOf(c.mean) - hueOf(accent!));
+        return dh > 35 && dh < 325 && Math.abs(lumaOf(c.mean) - bgLuma) >= 65;
+      });
+      if (second) highlight = boostContrast(snapRgb(second.mean));
       break;
     }
   }
 
   if (!accent) {
-    accent = snapRgb([...poolList].sort((a, b) => satOf(b.mean) - satOf(a.mean))[0]?.mean ?? [124, 92, 255]);
+    accent = boostContrast(
+      snapRgb([...poolList].sort((a, b) => satOf(b.mean) - satOf(a.mean))[0]?.mean ?? [124, 92, 255])
+    );
   }
   const accentDist = Math.hypot(
     accent[0] - background[0],
     accent[1] - background[1],
     accent[2] - background[2]
   );
-  if (accentDist < 42) {
+  if (accentDist < 55) {
     accent = isLight ? [180, 83, 9] : [124, 92, 255];
   }
   if (!highlight) {
-    highlight = snapRgb(mixRgb(accent, [255, 220, 100], 0.45));
+    highlight = isLight
+      ? snapRgb(mixRgb(accent, [20, 20, 20], 0.25))
+      : snapRgb(mixRgb(accent, [255, 224, 110], 0.55));
   }
 
   const cutsPerSec = cutFractions.length / Math.max(1, durationSec);
@@ -362,22 +388,32 @@ function analyzePixelsToDNA(
 }
 
 function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      cleanup();
+      resolve();
+    }, 1500);
     const onSeeked = () => {
       cleanup();
       resolve();
     };
     const onError = () => {
       cleanup();
-      reject(new Error("Could not seek reference video"));
+      resolve();
     };
     const cleanup = () => {
+      window.clearTimeout(timer);
       video.removeEventListener("seeked", onSeeked);
       video.removeEventListener("error", onError);
     };
     video.addEventListener("seeked", onSeeked);
     video.addEventListener("error", onError);
-    video.currentTime = Math.max(0, timeSec);
+    try {
+      video.currentTime = Math.max(0, timeSec);
+    } catch {
+      cleanup();
+      resolve();
+    }
   });
 }
 
@@ -393,16 +429,25 @@ export async function extractStyleFromVideoFile(
   video.preload = "auto";
 
   await new Promise<void>((resolve, reject) => {
-    video.onloadedmetadata = () => resolve();
-    video.onerror = () => reject(new Error(`Unable to read video metadata for ${file.name}`));
+    const timer = window.setTimeout(() => {
+      reject(new Error(`Timed out reading video metadata for ${file.name}`));
+    }, 8000);
+    video.onloadedmetadata = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    video.onerror = () => {
+      window.clearTimeout(timer);
+      reject(new Error(`Browser cannot decode ${file.name} (try H.264 MP4/M4V)`));
+    };
   });
 
   const durationSec = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 10;
   const vw = video.videoWidth || 1080;
   const vh = video.videoHeight || 1920;
 
-  // Sample 18 evenly spaced frames to detect cuts + pick 6 contact-sheet thumbnails
-  const sampleCount = Math.min(24, Math.max(10, Math.round(durationSec * 1.4)));
+  // Sample 12 evenly spaced frames (~3-4s total) for fast cut + color analysis
+  const sampleCount = 12;
   const smallCanvas = document.createElement("canvas");
   smallCanvas.width = 48;
   smallCanvas.height = 48;
@@ -601,6 +646,8 @@ async function extractStyleWithGemini(
   }
 
   for (const model of ["gemini-2.5-flash", "gemini-3.5-flash-lite"]) {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 25000);
     try {
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
@@ -609,6 +656,7 @@ async function extractStyleWithGemini(
         {
           method: "POST",
           headers: { "content-type": "application/json" },
+          signal: ctrl.signal,
           body: JSON.stringify({
             generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
             contents: [{ role: "user", parts }],
@@ -629,6 +677,8 @@ async function extractStyleWithGemini(
       }
     } catch {
       continue;
+    } finally {
+      window.clearTimeout(timer);
     }
   }
   return null;

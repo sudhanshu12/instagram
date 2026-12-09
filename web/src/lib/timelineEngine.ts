@@ -352,6 +352,8 @@ export async function buildGeminiStoryboard(params: {
   ].join("\n");
 
   for (const model of ["gemini-2.5-flash", "gemini-3.5-flash-lite"]) {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 25000);
     try {
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
@@ -360,6 +362,7 @@ export async function buildGeminiStoryboard(params: {
         {
           method: "POST",
           headers: { "content-type": "application/json" },
+          signal: ctrl.signal,
           body: JSON.stringify({
             generationConfig: { responseMimeType: "application/json", temperature: 0.65 },
             contents: [{ role: "user", parts: [{ text: instruction }] }],
@@ -442,6 +445,8 @@ export async function buildGeminiStoryboard(params: {
       return { timeline, planner: "gemini" };
     } catch {
       continue;
+    } finally {
+      window.clearTimeout(timer);
     }
   }
   return null;
@@ -575,6 +580,8 @@ export async function applyRevisionPatch(params: {
     ].join("\n");
 
     for (const model of ["gemini-2.5-flash", "gemini-3.5-flash-lite"]) {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 25000);
       try {
         const resp = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
@@ -583,6 +590,7 @@ export async function applyRevisionPatch(params: {
           {
             method: "POST",
             headers: { "content-type": "application/json" },
+            signal: ctrl.signal,
             body: JSON.stringify({
               generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
               contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -627,6 +635,8 @@ export async function applyRevisionPatch(params: {
         };
       } catch {
         continue;
+      } finally {
+        window.clearTimeout(timer);
       }
     }
   }

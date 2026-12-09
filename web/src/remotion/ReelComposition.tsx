@@ -1,10 +1,8 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
   AbsoluteFill,
   Audio,
   Img,
-  Sequence,
-  Video,
   interpolate,
   spring,
   useCurrentFrame,
@@ -68,6 +66,82 @@ function StageBackground({ dna }: { dna: StyleDNA }) {
   );
 }
 
+/**
+ * Persistent HTML5 <video> layer synced cleanly to Remotion's current frame.
+ * Avoids Remotion's `#t=start,end` media fragments on `blob:` URLs (which
+ * trigger `Code 4 MEDIA_ELEMENT_ERROR` / `NotSupportedError` in Chromium) and
+ * avoids unmounting/remounting `<video>` across hook/kinetic/outro scenes.
+ */
+function SyncedBlobVideo({
+  src,
+  targetTimeSec,
+  muted,
+  zoom = 1,
+  visible,
+}: {
+  src: string;
+  targetTimeSec: number;
+  muted: boolean;
+  zoom?: number;
+  visible: boolean;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const lastSyncRef = useRef<number>(-1);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = muted;
+  }, [muted]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !visible) return;
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 9999;
+    const clamped = Math.max(0, Math.min(targetTimeSec, Math.max(0, dur - 0.04)));
+
+    // Only seek when drift > 0.2s or on first mount / scrub jump
+    if (Math.abs(v.currentTime - clamped) > 0.2 || Math.abs(lastSyncRef.current - clamped) > 0.35) {
+      try {
+        v.currentTime = clamped;
+      } catch {
+        // Ignore seek before metadata ready; onLoadedMetadata will sync
+      }
+    }
+    lastSyncRef.current = clamped;
+  }, [targetTimeSec, visible]);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      muted={muted}
+      playsInline
+      preload="auto"
+      onLoadedMetadata={(e) => {
+        const v = e.currentTarget;
+        const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 9999;
+        const clamped = Math.max(0, Math.min(targetTimeSec, Math.max(0, dur - 0.04)));
+        try {
+          v.currentTime = clamped;
+        } catch {
+          // ignore
+        }
+      }}
+      style={{
+        position: "absolute",
+        inset: 0,
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        transform: `scale(${zoom})`,
+        opacity: visible ? 1 : 0,
+        pointerEvents: "none",
+      }}
+    />
+  );
+}
+
 function WordTimedCaptions({
   styleDNA: dna,
   timeline,
@@ -116,7 +190,9 @@ function WordTimedCaptions({
 function resolveKineticCutFrames(scene: Scene, timeline: ProjectTimeline): number[] {
   const p = scene.props as Record<string, any>;
   if (Array.isArray(p.cutFrames) && p.cutFrames.length > 1) {
-    return p.cutFrames.filter((n: unknown) => typeof n === "number" && n >= 0).sort((a: number, b: number) => a - b);
+    return p.cutFrames
+      .filter((n: unknown) => typeof n === "number" && n >= 0)
+      .sort((a: number, b: number) => a - b);
   }
   const fracs = timeline.editRhythm?.cutFractions;
   if (!Array.isArray(fracs) || fracs.length === 0) return [];
@@ -133,44 +209,26 @@ function resolveKineticCutFrames(scene: Scene, timeline: ProjectTimeline): numbe
   return cuts;
 }
 
-function KineticVideo({
+function KineticCaptionsOverlay({
   scene,
   dna,
   timeline,
-  rawVideoUrl,
-  voiceoverUrl,
 }: {
   scene: Scene;
   dna: StyleDNA;
   timeline: ProjectTimeline;
-  rawVideoUrl?: string;
-  voiceoverUrl?: string;
 }) {
   const frame = useCurrentFrame();
   const { fps, width } = useVideoConfig();
-  const p = scene.props as Record<string, any>;
+  const p = (scene.props ?? {}) as Record<string, any>;
   const sceneStart = scene.startFrame ?? 0;
   const sceneEnd = scene.endFrame ?? sceneStart + 90;
   const durationInFrames = Math.max(1, sceneEnd - sceneStart);
-  const local = Math.max(0, frame - sceneStart);
-
-  // Punch-in zoom keyed to cutFrames (1.0 -> 1.15 over 10 frames per cut)
-  const cutFrames = resolveKineticCutFrames(scene, timeline);
-  const hasCuts = cutFrames.length > 1;
-  let segStart = 0;
-  if (hasCuts) {
-    for (const cf of cutFrames) {
-      if (cf <= local) segStart = cf;
-    }
-  }
-  const segLocal = Math.max(0, local - segStart);
-  const zoom = hasCuts ? interpolate(segLocal, [0, 10], [1, 1.15], { extrapolateRight: "clamp" }) : 1;
 
   const cap = dna.captionStyle;
   const sceneCues = timeline.captions.filter(
     (c) => c.startFrame >= sceneStart && c.startFrame < sceneEnd
   );
-  // Fallback: if no captions fall strictly inside this scene, show headline words timed to the scene
   const fallbackWords =
     sceneCues.length === 0 && typeof p.headline === "string" && p.headline.trim()
       ? p.headline
@@ -189,7 +247,8 @@ function KineticVideo({
 
   const activeIdx = fallbackWords.findIndex((c) => frame >= c.startFrame && frame < c.endFrame);
   const prevCount = Math.max(0, (cap.maxWordsPerLine ?? 3) - 1);
-  const visible = activeIdx >= 0 ? fallbackWords.slice(Math.max(0, activeIdx - prevCount), activeIdx + 1) : [];
+  const visible =
+    activeIdx >= 0 ? fallbackWords.slice(Math.max(0, activeIdx - prevCount), activeIdx + 1) : [];
   const active = activeIdx >= 0 ? fallbackWords[activeIdx] : null;
 
   let emphasisOrder = 0;
@@ -212,88 +271,51 @@ function KineticVideo({
     config: { damping: dna.motionProfile.springDamping, stiffness: dna.motionProfile.springStiffness },
   });
   const wordScale = interpolate(wordEnter, [0, 1], [0.85, 1]);
+  const giantFontSize = Math.round(122 * (width >= 1600 ? 0.92 : 1));
 
-  const videoStartSec = typeof p.videoStartSec === "number" ? p.videoStartSec : 0;
-  const startFromFrame = Math.max(0, Math.round(videoStartSec * fps));
-  const endAtFrame = startFromFrame + durationInFrames;
-  const hasVoiceover = Boolean(timeline.audioFile || voiceoverUrl || p.muteClipAudio);
-  const giantFontSize = Math.round(128 * (width >= 1600 ? 0.92 : 1));
+  if (visible.length === 0) return null;
 
   return (
-    <div style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "hidden" }}>
-      <Sequence from={sceneStart} durationInFrames={durationInFrames}>
-        {rawVideoUrl ? (
-          <Video
-            src={rawVideoUrl}
-            startFrom={startFromFrame}
-            endAt={endAtFrame}
-            muted={hasVoiceover}
+    <div
+      style={{
+        position: "absolute",
+        left: cap.safeZonePx?.left ?? 48,
+        right: cap.safeZonePx?.right ?? 48,
+        top: cap.safeZonePx?.top ?? 80,
+        bottom: cap.safeZonePx?.bottom ?? 140,
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        alignContent: "center",
+        justifyContent: "center",
+        textAlign: "center",
+        columnGap: "0.3em",
+        rowGap: "0.08em",
+        fontFamily: dna.typography.headlineFont,
+        fontWeight: dna.typography.headlineWeight ?? 800,
+        fontSize: giantFontSize,
+        lineHeight: 1.06,
+        letterSpacing: `${dna.typography.letterSpacing ?? -0.02}em`,
+        color: dna.palette.text,
+        textShadow: "0 6px 28px rgba(0,0,0,0.72)",
+        pointerEvents: "none",
+      }}
+    >
+      {visible.map((c, i) => {
+        const isActive = i === visible.length - 1;
+        return (
+          <span
+            key={`${c.startFrame}-${c.word}`}
             style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              transform: `scale(${zoom})`,
+              color: isActive ? activeColor : dna.palette.text,
+              display: "inline-block",
+              transform: isActive ? `scale(${wordScale})` : undefined,
             }}
-          />
-        ) : (
-          <StageBackground dna={dna} />
-        )}
-      </Sequence>
-
-      <div
-        style={{
-          position: "absolute",
-          inset: 0,
-          background: "linear-gradient(180deg, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0.12) 45%, rgba(0,0,0,0.38) 100%)",
-          pointerEvents: "none",
-        }}
-      />
-
-      {visible.length > 0 && (
-        <div
-          style={{
-            position: "absolute",
-            left: cap.safeZonePx?.left ?? 48,
-            right: cap.safeZonePx?.right ?? 48,
-            top: cap.safeZonePx?.top ?? 80,
-            bottom: cap.safeZonePx?.bottom ?? 140,
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            alignContent: "center",
-            justifyContent: "center",
-            textAlign: "center",
-            columnGap: "0.3em",
-            rowGap: "0.08em",
-            fontFamily: dna.typography.headlineFont,
-            fontWeight: dna.typography.headlineWeight ?? 800,
-            fontSize: giantFontSize,
-            lineHeight: 1.06,
-            letterSpacing: `${dna.typography.letterSpacing ?? -0.02}em`,
-            color: dna.palette.text,
-            textShadow: "0 6px 28px rgba(0,0,0,0.65)",
-            pointerEvents: "none",
-          }}
-        >
-          {visible.map((c, i) => {
-            const isActive = i === visible.length - 1;
-            return (
-              <span
-                key={`${c.startFrame}-${c.word}`}
-                style={{
-                  color: isActive ? activeColor : dna.palette.text,
-                  display: "inline-block",
-                  transform: isActive ? `scale(${wordScale})` : undefined,
-                }}
-              >
-                {c.word}
-              </span>
-            );
-          })}
-        </div>
-      )}
+          >
+            {c.word}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -493,54 +515,31 @@ function SceneCard({
           </div>
         );
       }
-
-      const startFromFrame = Math.max(0, Math.round((p.videoStartSec ?? 0) * fps));
-      const endAtFrame = startFromFrame + durationInFrames;
-      const hasVoiceover = Boolean(timeline.audioFile || mediaUrls?.voiceoverUrl);
-
-      return (
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            height: "100%",
-            borderRadius: dna.speakerFraming.borderRadius,
-            border: dna.speakerFraming.borderWidth
-              ? `${dna.speakerFraming.borderWidth}px solid ${dna.palette.hairline}`
-              : undefined,
-            overflow: "hidden",
-            transform: `scale(${interpolate(enter, [0, 1], [0.97, 1])})`,
-            opacity: enter,
-          }}
-        >
-          <Sequence from={sceneStart} durationInFrames={durationInFrames}>
-            <Video
-              src={videoUrl}
-              startFrom={startFromFrame}
-              endAt={endAtFrame}
-              muted={hasVoiceover}
-              style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
-            />
-          </Sequence>
-        </div>
-      );
+      // Persistent video layer renders underneath; return transparent frame container here
+      return null;
     }
 
     case "kinetic":
+      // Persistent video layer renders underneath full-bleed; overlay gradient + giant captions
       return (
-        <KineticVideo
-          scene={scene}
-          dna={dna}
-          timeline={timeline}
-          rawVideoUrl={p.videoUrl || mediaUrls?.rawVideoUrl}
-          voiceoverUrl={mediaUrls?.voiceoverUrl}
-        />
+        <AbsoluteFill style={{ pointerEvents: "none" }}>
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(180deg, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0.12) 45%, rgba(0,0,0,0.38) 100%)",
+            }}
+          />
+          <KineticCaptionsOverlay scene={scene} dna={dna} timeline={timeline} />
+        </AbsoluteFill>
       );
 
     case "browser_product_card": {
       const cursor = p.cursor as { x: number; y: number; clickFrame?: number } | undefined;
       const showCursor = cursor && typeof cursor.x === "number" && typeof cursor.y === "number";
-      const clickLocal = cursor?.clickFrame != null ? cursor.clickFrame - sceneStart : Math.round(durationInFrames * 0.65);
+      const clickLocal =
+        cursor?.clickFrame != null ? cursor.clickFrame - sceneStart : Math.round(durationInFrames * 0.65);
       const clickProgress = showCursor
         ? interpolate(local, [Math.max(0, clickLocal - 4), clickLocal, clickLocal + 8], [1, 0.8, 1], {
             extrapolateLeft: "clamp",
@@ -642,13 +641,7 @@ function SceneCard({
       const lines: string[] = p.logLines ?? [];
       const visibleLines = lines.filter((_, idx) => local >= idx * 14);
       return (
-        <div
-          style={{
-            ...card,
-            fontFamily: dna.typography.monoFont,
-            overflow: "hidden",
-          }}
-        >
+        <div style={{ ...card, fontFamily: dna.typography.monoFont, overflow: "hidden" }}>
           {specularOverlay}
           {Array.isArray(p.badges) && p.badges.length > 0 && (
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 18 }}>
@@ -870,15 +863,69 @@ function SafeZoneOverlay({ dna }: { dna: StyleDNA }) {
 
 export const ReelComposition: React.FC<ReelInputProps> = ({ styleDNA, timeline, mediaUrls }) => {
   const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
   const activeScene =
     timeline.scenes.find((s) => frame >= s.startFrame && frame < s.endFrame) ??
     timeline.scenes[timeline.scenes.length - 1];
+
   const isKinetic = activeScene?.kind === "kinetic";
+  const isVideoClip = activeScene?.kind === "video_clip";
+  const rawVideoUrl = (activeScene?.props?.videoUrl as string | undefined) || mediaUrls?.rawVideoUrl;
+  const showRawVideo = Boolean(rawVideoUrl && (isKinetic || isVideoClip));
+
+  const sceneStart = activeScene?.startFrame ?? 0;
+  const local = Math.max(0, frame - sceneStart);
+  const videoStartSec = Number(activeScene?.props?.videoStartSec ?? 0);
+  const targetTimeSec = videoStartSec + local / Math.max(1, fps);
+
+  let zoom = 1;
+  if (isKinetic && activeScene) {
+    const cutFrames = resolveKineticCutFrames(activeScene, timeline);
+    if (cutFrames.length > 1) {
+      let segStart = 0;
+      for (const cf of cutFrames) {
+        if (cf <= local) segStart = cf;
+      }
+      const segLocal = Math.max(0, local - segStart);
+      zoom = interpolate(segLocal, [0, 10], [1, 1.15], { extrapolateRight: "clamp" });
+    }
+  }
+
+  const hasVoiceover = Boolean(timeline.audioFile || mediaUrls?.voiceoverUrl);
 
   return (
     <AbsoluteFill style={{ background: styleDNA.palette.background, fontFamily: styleDNA.typography.bodyFont }}>
       {mediaUrls?.voiceoverUrl && <Audio src={mediaUrls.voiceoverUrl} />}
       <StageBackground dna={styleDNA} />
+
+      {/* Persistent video container — stays mounted across video_clip & kinetic scenes */}
+      {rawVideoUrl && (
+        <div
+          style={{
+            position: "absolute",
+            top: isKinetic ? 0 : 48,
+            bottom: isKinetic ? 0 : 48,
+            left: isKinetic ? 0 : 48,
+            right: isKinetic ? 0 : 48,
+            borderRadius: isKinetic ? 0 : styleDNA.speakerFraming.borderRadius,
+            border:
+              !isKinetic && styleDNA.speakerFraming.borderWidth
+                ? `${styleDNA.speakerFraming.borderWidth}px solid ${styleDNA.palette.hairline}`
+                : undefined,
+            overflow: "hidden",
+            pointerEvents: "none",
+          }}
+        >
+          <SyncedBlobVideo
+            src={rawVideoUrl}
+            targetTimeSec={targetTimeSec}
+            muted={hasVoiceover}
+            zoom={zoom}
+            visible={showRawVideo}
+          />
+        </div>
+      )}
+
       {isKinetic ? (
         activeScene && (
           <SceneCard scene={activeScene} dna={styleDNA} timeline={timeline} mediaUrls={mediaUrls} />
@@ -898,6 +945,7 @@ export const ReelComposition: React.FC<ReelInputProps> = ({ styleDNA, timeline, 
           )}
         </div>
       )}
+
       {!isKinetic && <WordTimedCaptions styleDNA={styleDNA} timeline={timeline} />}
       {mediaUrls?.showSafeZones && <SafeZoneOverlay dna={styleDNA} />}
     </AbsoluteFill>

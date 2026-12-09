@@ -129,6 +129,7 @@ interface ExportModalProps {
   styleDNA: StyleDNA;
   timeline: ProjectTimeline;
   rawVideoUrl?: string;
+  voiceoverUrl?: string;
 }
 
 function downloadJson(data: unknown, filename: string) {
@@ -147,6 +148,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   styleDNA,
   timeline,
   rawVideoUrl,
+  voiceoverUrl,
 }) => {
   const [rendering, setRendering] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
@@ -173,6 +175,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         styleDNA,
         timeline,
         rawVideoUrl,
+        voiceoverUrl,
         onProgress: (pct, label) => {
           setProgressPct(pct);
           setProgressLabel(label);
