@@ -6,13 +6,13 @@ rendered programmatically in Remotion. No timeline editing.
 
 ## Web App — ReelDNA Studio (`web/`)
 
-A full React + TypeScript + Vite + `@remotion/player` web app implementing the `StyleDNA` + `ProjectTimeline` studio workflow directly in the browser:
+A simple 3-step React + TypeScript + Vite + `@remotion/player` web app implementing the `StyleDNA` + `ProjectTimeline` pipeline directly in the browser:
 
-- **Media & Prompt (`web/src/components/AssetsAndPromptPanel.tsx`)**: Upload raw talking-head/screen videos, voiceover audio, and images/screenshots (plays locally via Blob URLs), plus prompt-to-storyboard generation (key-free deterministic planner or BYOK Gemini AI) with Slice 9 kinetic-middle enforcement.
-- **Style Reference Extractor & Multi-Ref Merger (`web/src/components/StyleReferencePanel.tsx`, `web/src/lib/styleExtractor.ts`)**: Upload 1–3 reference videos or images to extract palette, typography, caption treatment, contact-sheet thumbnails, and shot cut rhythm (`editRhythm.cutFractions`) via pixel/cut analysis or Gemini Vision (BYOK), resolve conflicts with Primary Reference + per-group locks, or start from 4 built-in presets (`Obsidian Tech`, `Kinetic Neon`, `Cream Editorial`, `Brutalist Terminal`).
-- **Live `@remotion/player` Preview (`web/src/remotion/ReelComposition.tsx`)**: 30fps live preview across `9:16` (1080×1920), `4:5` (1080×1350), and `16:9` (1920×1080), with IG Reels safe-zone HUD overlay and all 9 scene card types (`kinetic`, `video_clip`, `speaker`, `image_card`, `browser_product_card`, `terminal_command_card`, `checklist_progress_card`, `showcase_grid_card`, `comment_to_dm_card`).
-- **Storyboard Beats & Word-Timed Captions (`StoryboardPanel.tsx`, `CaptionsPanel.tsx`)**: Add, reorder, duplicate, or edit beat cards, toggle individual word emphasis pills, or import `.srt` / `faster-whisper` JSON timestamps.
-- **Revision Chat & Browser MP4 Export (`RevisionAndExportBar.tsx`, `web/src/lib/browserExporter.ts`)**: Instant JSON patch commands with Undo, plus client-side H.264 MP4 export (WebCodecs + `mp4-muxer`, WebM fallback) and deterministic Remotion `props.json` / `style-dna.json` / `timeline.json` downloads.
+1. **Upload Raw Footage** — Drop your raw talking-head or screen video (optional voiceover or photo too).
+2. **Upload Style Reference** — Drop a reference reel (or pick a preset); the browser extracts its color palette, typography, caption style, contact sheet, and shot cut rhythm (`editRhythm.cutFractions`) offline or via optional Gemini Vision (BYOK).
+3. **Prompt & Create Reel with Remotion** — Describe what you want the reel to say and click **Create Reel with Remotion** to generate a beat-synced `ProjectTimeline` (`video_clip` hook + `kinetic` middles with giant captions & punch-in zooms + `video_clip` outro) and play it live in `@remotion/player`.
+
+Includes quick Revision Chat patches (`Fix banding`, `Captions on top`, `Slow down bridge`, etc.), an optional collapsed **Customize Beats & Captions** drawer, `9:16` / `4:5` / `16:9` aspect switching, and browser MP4 export (WebCodecs + `mp4-muxer`, WebM fallback) plus Remotion `props.json` / `style-dna.json` / `timeline.json` downloads.
 
 Run locally from the repository root:
 

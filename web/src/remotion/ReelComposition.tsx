@@ -138,11 +138,13 @@ function KineticVideo({
   dna,
   timeline,
   rawVideoUrl,
+  voiceoverUrl,
 }: {
   scene: Scene;
   dna: StyleDNA;
   timeline: ProjectTimeline;
   rawVideoUrl?: string;
+  voiceoverUrl?: string;
 }) {
   const frame = useCurrentFrame();
   const { fps, width } = useVideoConfig();
@@ -214,7 +216,7 @@ function KineticVideo({
   const videoStartSec = typeof p.videoStartSec === "number" ? p.videoStartSec : 0;
   const startFromFrame = Math.max(0, Math.round(videoStartSec * fps));
   const endAtFrame = startFromFrame + durationInFrames;
-  const hasVoiceover = Boolean(timeline.audioFile || p.muteClipAudio);
+  const hasVoiceover = Boolean(timeline.audioFile || voiceoverUrl || p.muteClipAudio);
   const giantFontSize = Math.round(128 * (width >= 1600 ? 0.92 : 1));
 
   return (
@@ -531,6 +533,7 @@ function SceneCard({
           dna={dna}
           timeline={timeline}
           rawVideoUrl={p.videoUrl || mediaUrls?.rawVideoUrl}
+          voiceoverUrl={mediaUrls?.voiceoverUrl}
         />
       );
 
