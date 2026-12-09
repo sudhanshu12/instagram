@@ -1,0 +1,14 @@
+{
+  "name": "reel-saas-engine",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ReelDNA Studio web app + Phase 0 Remotion engine",
+  "scripts": {
+    "dev": "npm --prefix web run dev",
+    "build": "npm --prefix web run build",
+    "preview": "npm --prefix web run preview",
+    "typecheck": "npm --prefix web run typecheck",
+    "phase0:interface": "npm --prefix phase0 run interface",
+    "phase0:studio": "npm --prefix phase0 run start"
+  }
+}

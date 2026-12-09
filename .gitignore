@@ -1,6 +1,8 @@
 # Reel SaaS — generated / local-only artefacts (never commit these).
 # The repo is pushed via the UTF-8 snapshot tool: no binaries, no node_modules.
 node_modules/
+dist/
+web/dist/
 phase0/out/
 phase0/uploads/
 *.mp4

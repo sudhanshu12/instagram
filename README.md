@@ -4,6 +4,24 @@ Turns the GithubListingsReel workflow into a multi-tenant SaaS engine:
 raw footage + reference style → editable, beat-synced vertical video,
 rendered programmatically in Remotion. No timeline editing.
 
+## Web App — ReelDNA Studio (`web/`)
+
+A full React + TypeScript + Vite + `@remotion/player` web app implementing the `StyleDNA` + `ProjectTimeline` studio workflow directly in the browser:
+
+- **Media & Prompt (`web/src/components/AssetsAndPromptPanel.tsx`)**: Upload raw talking-head/screen videos, voiceover audio, and images/screenshots (plays locally via Blob URLs), plus prompt-to-storyboard generation (key-free deterministic planner or BYOK Gemini AI) with Slice 9 kinetic-middle enforcement.
+- **Style Reference Extractor & Multi-Ref Merger (`web/src/components/StyleReferencePanel.tsx`, `web/src/lib/styleExtractor.ts`)**: Upload 1–3 reference videos or images to extract palette, typography, caption treatment, contact-sheet thumbnails, and shot cut rhythm (`editRhythm.cutFractions`) via pixel/cut analysis or Gemini Vision (BYOK), resolve conflicts with Primary Reference + per-group locks, or start from 4 built-in presets (`Obsidian Tech`, `Kinetic Neon`, `Cream Editorial`, `Brutalist Terminal`).
+- **Live `@remotion/player` Preview (`web/src/remotion/ReelComposition.tsx`)**: 30fps live preview across `9:16` (1080×1920), `4:5` (1080×1350), and `16:9` (1920×1080), with IG Reels safe-zone HUD overlay and all 9 scene card types (`kinetic`, `video_clip`, `speaker`, `image_card`, `browser_product_card`, `terminal_command_card`, `checklist_progress_card`, `showcase_grid_card`, `comment_to_dm_card`).
+- **Storyboard Beats & Word-Timed Captions (`StoryboardPanel.tsx`, `CaptionsPanel.tsx`)**: Add, reorder, duplicate, or edit beat cards, toggle individual word emphasis pills, or import `.srt` / `faster-whisper` JSON timestamps.
+- **Revision Chat & Browser MP4 Export (`RevisionAndExportBar.tsx`, `web/src/lib/browserExporter.ts`)**: Instant JSON patch commands with Undo, plus client-side H.264 MP4 export (WebCodecs + `mp4-muxer`, WebM fallback) and deterministic Remotion `props.json` / `style-dna.json` / `timeline.json` downloads.
+
+Run locally from the repository root:
+
+```bash
+cd web && npm install
+npm run dev      # http://localhost:5173
+npm run build    # production build in web/dist/
+```
+
 ## What this folder is
 
 This is the **engine template (v1)**, built from the product blueprint
