@@ -231,15 +231,18 @@ export function buildDeterministicStoryboard(params: {
     middleLines.forEach((line, i) => {
       const startFrame = Math.round(hookEnd + ((outroStart - hookEnd) * i) / m);
       const endFrame = Math.round(hookEnd + ((outroStart - hookEnd) * (i + 1)) / m);
+      const words = line.split(/\s+/).filter(Boolean);
+      const shortHeadline = words.slice(0, 5).join(" ");
+      const subhead = words.length > 5 ? words.slice(5).join(" ") : "";
       scenes.push({
-        id: `s${i + 2}-kinetic-${Date.now()}`,
+        id: `s${i + 2}-${params.enforceKineticMiddles ? "kinetic" : "card"}-${Date.now()}`,
         beat: i === 0 ? "workflow" : "bridge",
         kind: params.enforceKineticMiddles ? "kinetic" : "speaker",
         startFrame,
         endFrame,
         props: {
-          headline: line,
-          subhead: "",
+          headline: shortHeadline,
+          subhead,
           videoStartSec: +(0.2 * targetSec + (startFrame - hookEnd) / fps).toFixed(2),
           videoEndSec: +(0.2 * targetSec + (endFrame - hookEnd) / fps).toFixed(2),
         },

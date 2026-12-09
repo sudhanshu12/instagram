@@ -267,13 +267,15 @@ export function App() {
       let nextTimeline: ProjectTimeline | null = null;
       let plannerUsed = "deterministic";
 
+      const useKineticMiddles = reference?.preferredMiddleKind !== "speaker";
+
       if (geminiKey.trim().length >= 20) {
         const aiRes = await buildGeminiStoryboard({
           apiKey: geminiKey.trim(),
           prompt: effectivePrompt,
           rawDurationSec: firstVideo?.durationSec ?? 18,
           hasRawVideo: Boolean(firstVideo),
-          enforceKineticMiddles: true,
+          enforceKineticMiddles: useKineticMiddles,
           styleDNA,
           editRhythm: reference?.editRhythm ?? null,
           aspect,
@@ -291,7 +293,7 @@ export function App() {
           hasRawVideo: Boolean(firstVideo),
           hasImage: Boolean(firstImage),
           firstImageUrl: firstImage?.url,
-          enforceKineticMiddles: true,
+          enforceKineticMiddles: useKineticMiddles,
           styleDNA,
           editRhythm: reference?.editRhythm ?? null,
           aspect,

@@ -203,12 +203,41 @@ export function validateStyleDNA(obj: any): { dna: StyleDNA; summary: string | n
   return { dna, summary };
 }
 
+interface FrameStyleHints {
+  borderColor?: [number, number, number];
+  cardSurfaceColor?: [number, number, number];
+  preferredMiddleKind?: "kinetic" | "speaker";
+  detectedCaptionPosition?: "top" | "bottom";
+  detectedLightText?: boolean;
+}
+
+function dominantFromPixels(pts: [number, number, number][]): [number, number, number] | undefined {
+  if (!pts.length) return undefined;
+  const clusters = new Map<string, { count: number; sr: number; sg: number; sb: number }>();
+  for (const [r, g, b] of pts) {
+    const key = `${r >> 4},${g >> 4},${b >> 4}`;
+    let c = clusters.get(key);
+    if (!c) {
+      c = { count: 0, sr: 0, sg: 0, sb: 0 };
+      clusters.set(key, c);
+    }
+    c.count++;
+    c.sr += r;
+    c.sg += g;
+    c.sb += b;
+  }
+  const top = [...clusters.values()].sort((a, b) => b.count - a.count)[0];
+  if (!top) return undefined;
+  return snapRgb([top.sr / top.count, top.sg / top.count, top.sb / top.count]);
+}
+
 function analyzePixelsToDNA(
   pixels: [number, number, number][],
   durationSec: number,
   cutFractions: number[],
-  name: string
-): { dna: StyleDNA; summary: string } {
+  name: string,
+  hints: FrameStyleHints = {}
+): { dna: StyleDNA; summary: string; preferredMiddleKind: "kinetic" | "speaker" } {
   const n = Math.max(1, pixels.length);
   const clusters = new Map<string, { count: number; sr: number; sg: number; sb: number }>();
 
@@ -233,15 +262,19 @@ function analyzePixelsToDNA(
   const poolList = frequent.length ? frequent : list;
   const byCount = [...poolList].sort((a, b) => b.count - a.count);
 
-  const background = snapRgb(byCount[0]?.mean ?? [11, 11, 16]);
+  const background = hints.borderColor ?? snapRgb(byCount[0]?.mean ?? [11, 11, 16]);
   const bgLuma = lumaOf(background);
-  const isLight = bgLuma > 128;
+  // Only treat genuinely bright paper/cream backdrops (>165) as light editorial;
+  // mid-tone slate (#757C82) and dark backdrops use crisp white captions.
+  const isLight = bgLuma > 165 && !hints.detectedLightText;
 
   const neutral = poolList.filter((c) => satOf(c.mean) < 0.35);
   const textPool = neutral.length ? neutral : poolList;
-  const text = isLight
+  const text: [number, number, number] = isLight
     ? snapRgb([...textPool].sort((a, b) => lumaOf(a.mean) - lumaOf(b.mean))[0]?.mean ?? [24, 24, 27])
-    : snapRgb([...textPool].sort((a, b) => lumaOf(b.mean) - lumaOf(a.mean))[0]?.mean ?? [245, 245, 247]);
+    : hints.detectedLightText || bgLuma >= 85
+      ? [255, 255, 255]
+      : snapRgb([...textPool].sort((a, b) => lumaOf(b.mean) - lumaOf(a.mean))[0]?.mean ?? [245, 245, 247]);
 
   let accent: [number, number, number] | null = null;
   let highlight: [number, number, number] | null = null;
@@ -307,8 +340,8 @@ function analyzePixelsToDNA(
     Math.min(10, Math.max(0.5, durationSec / Math.max(cutFractions.length + 1, 1))).toFixed(2)
   );
 
-  const surface = snapRgb(mixRgb(background, text, 0.1));
-  const mutedText = snapRgb(mixRgb(text, background, 0.4));
+  const surface = hints.cardSurfaceColor ?? snapRgb(mixRgb(background, isLight ? [255, 255, 255] : [16, 16, 22], hints.preferredMiddleKind === "speaker" ? 0.85 : 0.25));
+  const mutedText = snapRgb(mixRgb(text, surface, 0.38));
   const hairline = snapRgb(mixRgb(background, text, 0.16));
 
   const accentLuma = lumaOf(accent);
@@ -321,10 +354,12 @@ function analyzePixelsToDNA(
     bgLuma > 220 ? "near-white" : bgLuma > 180 ? "light" : bgLuma < 70 ? "dark" : "mid-tone";
   const paceWord = pace === "slow" ? "calm" : pace === "fast" ? "fast-cut" : "studio";
   const brightWord = bgLuma > 200 ? "Bright" : bgLuma < 70 ? "Dark" : "Balanced";
+  const middleMode = hints.preferredMiddleKind ?? "kinetic";
+  const capPos = hints.detectedCaptionPosition ?? (pace === "fast" ? "middle" : "bottom");
 
   const summary = `${brightWord} ${paceWord} look — ${bgDesc} background, ${accentDesc} accents, ${
     isLight ? "dark" : "light"
-  } bold type (${cutFractions.length} cuts, ~${avgShotSeconds}s avg shot).`;
+  } ${capPos} captions, ${middleMode === "speaker" ? "card middles" : "kinetic footage"} (${cutFractions.length} cuts, ~${avgShotSeconds}s avg shot).`;
 
   const dna: StyleDNA = {
     version: 1,
@@ -333,6 +368,7 @@ function analyzePixelsToDNA(
       kind: "reference_upload",
       extractedAt: new Date().toISOString(),
       notes: summary,
+      preferredMiddleKind: middleMode,
     },
     palette: {
       background: rgbToHex(background),
@@ -354,21 +390,26 @@ function analyzePixelsToDNA(
       letterSpacing: -0.02,
     },
     captionStyle: {
-      position: pace === "fast" ? "middle" : "bottom",
-      fontSize: 56,
-      safeZonePx: { top: 80, bottom: 140, left: 48, right: 48 },
+      position: capPos,
+      fontSize: capPos === "top" ? 50 : 56,
+      safeZonePx: {
+        top: capPos === "top" ? 10 : 80,
+        bottom: 140,
+        left: 48,
+        right: 48,
+      },
       scrim: !isLight,
-      wordHighlight: rgbToHex(accent),
+      wordHighlight: rgbToHex(text[0] === 255 && accentLuma < 140 ? highlight : accent),
       maxWordsPerLine: 3,
     },
     speakerFraming: {
-      kind: pace === "fast" ? "overlay" : "rounded_card",
+      kind: middleMode === "speaker" ? "rounded_card" : pace === "fast" ? "overlay" : "rounded_card",
       borderRadius: pace === "fast" ? 20 : 28,
       borderWidth: 1,
       rimLight: !isLight,
     },
     backgroundEngine: {
-      kind: isLight ? "grain" : "radial_glow_dither",
+      kind: isLight ? "grain" : hints.preferredMiddleKind === "speaker" ? "flat" : "radial_glow_dither",
       glowColor: rgbToHex(accent),
       glowOpacity: isLight ? 0.25 : 0.45,
       dither: 0.05,
@@ -384,7 +425,7 @@ function analyzePixelsToDNA(
     sfxVibe: isLight ? "editorial" : "tech",
   };
 
-  return { dna, summary };
+  return { dna, summary, preferredMiddleKind: middleMode };
 }
 
 function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
@@ -462,6 +503,11 @@ export async function extractStyleFromVideoFile(
 
   const contactSheet: string[] = [];
   const pixels: [number, number, number][] = [];
+  const borderPixels: [number, number, number][] = [];
+  const cardSurfacePixels: [number, number, number][] = [];
+  let cardFrameCount = 0;
+  let topBrightScore = 0;
+  let bottomBrightScore = 0;
   let prevSample: Uint8ClampedArray | null = null;
   const rawCuts: number[] = [];
 
@@ -479,6 +525,69 @@ export async function extractStyleFromVideoFile(
 
     smallCtx.drawImage(video, 0, 0, 48, 48);
     const data = smallCtx.getImageData(0, 0, 48, 48).data;
+
+    // Collect outer border samples + check if frame is a centered card on a flat backdrop
+    const frameBorder: [number, number, number][] = [];
+    const frameInnerBg: [number, number, number][] = [];
+    const frameCardCorner: [number, number, number][] = [];
+    for (let y = 0; y < 48; y++) {
+      for (let x = 0; x < 48; x++) {
+        const idx = (y * 48 + x) * 4;
+        const rgb: [number, number, number] = [data[idx], data[idx + 1], data[idx + 2]];
+        const isBorder = x < 2 || x >= 46 || y >= 46;
+        if (isBorder) {
+          frameBorder.push(rgb);
+          borderPixels.push(rgb);
+        }
+        // Region inside the 1080x1920 inner frame above the centered card (y = 8..15, x = 10..38)
+        if (x >= 10 && x <= 38 && y >= 8 && y <= 15) {
+          frameInnerBg.push(rgb);
+        }
+        // Card padding corners inside centered card (avoids centered white headline text)
+        if (
+          ((x >= 13 && x <= 16) || (x >= 31 && x <= 34)) &&
+          ((y >= 20 && y <= 22) || (y >= 26 && y <= 28))
+        ) {
+          frameCardCorner.push(rgb);
+        }
+      }
+    }
+    if (frameBorder.length > 0 && frameInnerBg.length > 0 && frameCardCorner.length > 0) {
+      const meanOf = (pts: [number, number, number][]): [number, number, number] =>
+        pts.reduce((a, c) => [a[0] + c[0], a[1] + c[1], a[2] + c[2]], [0, 0, 0]).map((v) => v / pts.length) as [number, number, number];
+      const varOf = (pts: [number, number, number][], m: [number, number, number]) =>
+        pts.reduce((acc, c) => acc + Math.abs(c[0] - m[0]) + Math.abs(c[1] - m[1]) + Math.abs(c[2] - m[2]), 0) / (pts.length * 3);
+
+      const bMean = meanOf(frameBorder);
+      const innerMean = meanOf(frameInnerBg);
+      const innerVar = varOf(frameInnerBg, innerMean);
+      const cardMean = meanOf(frameCardCorner);
+      const innerToBorderDiff = Math.hypot(innerMean[0] - bMean[0], innerMean[1] - bMean[1], innerMean[2] - bMean[2]);
+      const cardToBgDiff = Math.hypot(cardMean[0] - bMean[0], cardMean[1] - bMean[1], cardMean[2] - bMean[2]);
+
+      // Flat solid backdrop above card (innerVar < 8, matches outer border) + contrasting centered card
+      if (innerVar < 8 && innerToBorderDiff < 25 && cardToBgDiff > 45) {
+        cardFrameCount++;
+        cardSurfacePixels.push(...frameCardCorner);
+      }
+
+      // Check top 6% center vs bottom 10% center for bright caption pixels
+      const bLuma = lumaOf(bMean);
+      for (let y = 0; y <= 2; y++) {
+        for (let x = 16; x <= 32; x++) {
+          const idx = (y * 48 + x) * 4;
+          const lum = lumaOf([data[idx], data[idx + 1], data[idx + 2]]);
+          if (lum > 205 && lum - bLuma > 55) topBrightScore++;
+        }
+      }
+      for (let y = 41; y <= 45; y++) {
+        for (let x = 16; x <= 32; x++) {
+          const idx = (y * 48 + x) * 4;
+          const lum = lumaOf([data[idx], data[idx + 1], data[idx + 2]]);
+          if (lum > 205 && lum - bLuma > 55) bottomBrightScore++;
+        }
+      }
+    }
 
     // Collect pixels from 6 key frames for color clustering
     if (contactIndices.has(i)) {
@@ -522,12 +631,24 @@ export async function extractStyleFromVideoFile(
   };
 
   const baseName = file.name.replace(/\.[^.]+$/, "").slice(0, 40) || "Reference Video";
-  const pixelResult = analyzePixelsToDNA(pixels, durationSec, cutFractions, `${baseName} Style`);
+  const hints: FrameStyleHints = {
+    borderColor: dominantFromPixels(borderPixels),
+    cardSurfaceColor: dominantFromPixels(cardSurfacePixels),
+    preferredMiddleKind: cardFrameCount >= 1 ? "speaker" : "kinetic",
+    detectedCaptionPosition: topBrightScore > bottomBrightScore + 2 ? "top" : undefined,
+    detectedLightText: topBrightScore >= 3 || bottomBrightScore >= 3,
+  };
+  const pixelResult = analyzePixelsToDNA(pixels, durationSec, cutFractions, `${baseName} Style`, hints);
 
   if (geminiKey && geminiKey.trim().length >= 20 && contactSheet.length >= 2) {
     const geminiResult = await extractStyleWithGemini(contactSheet, geminiKey.trim(), baseName);
     if (geminiResult) {
       geminiResult.dna.motionProfile.avgShotSeconds = avgShotSeconds;
+      geminiResult.dna.source = {
+        ...geminiResult.dna.source,
+        kind: geminiResult.dna.source?.kind ?? "reference_upload",
+        preferredMiddleKind: hints.preferredMiddleKind,
+      };
       return {
         id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: file.name,
@@ -541,6 +662,7 @@ export async function extractStyleFromVideoFile(
         summary: geminiResult.summary || pixelResult.summary,
         method: "gemini",
         editRhythm,
+        preferredMiddleKind: hints.preferredMiddleKind,
       };
     }
   }
@@ -558,6 +680,7 @@ export async function extractStyleFromVideoFile(
     summary: pixelResult.summary,
     method: "pixel",
     editRhythm,
+    preferredMiddleKind: pixelResult.preferredMiddleKind,
   };
 }
 

@@ -258,7 +258,10 @@ function renderFrameToCanvas(
       lines.forEach((l, i) => ctx.fillText(l, w / 2, pad + 100 + i * 68));
     } else {
       const cardW = w - 96 * (w / 1080);
-      const cardH = Math.min(h * 0.56, 780);
+      const cardH =
+        activeScene.kind === "speaker"
+          ? Math.round(420 * (w / 1080))
+          : Math.min(h * 0.56, 780);
       const cx = (w - cardW) / 2;
       const cy = (h - cardH) / 2;
       ctx.save();
@@ -283,14 +286,16 @@ function renderFrameToCanvas(
             : p.title || p.headline || activeScene.beat.toUpperCase();
 
       const lines = wrapLines(ctx, title, cardW - 96);
-      lines.forEach((l, i) => ctx.fillText(l, w / 2, cy + 160 + i * (hSize * 1.18)));
+      const titleStartY = activeScene.kind === "speaker" ? cy + 150 : cy + 160;
+      lines.forEach((l, i) => ctx.fillText(l, w / 2, titleStartY + i * (hSize * 1.18)));
 
       const sub = p.subhead || p.url || p.dmText || p.prompt || "";
       if (sub && activeScene.kind !== "terminal_command_card") {
         ctx.fillStyle = dna.palette.mutedText;
         ctx.font = `500 ${Math.round(30 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
         const subLines = wrapLines(ctx, sub, cardW - 96);
-        subLines.slice(0, 3).forEach((l, i) => ctx.fillText(l, w / 2, cy + 320 + i * 40));
+        const subStartY = activeScene.kind === "speaker" ? titleStartY + lines.length * (hSize * 1.18) + 32 : cy + 320;
+        subLines.slice(0, 3).forEach((l, i) => ctx.fillText(l, w / 2, subStartY + i * 40));
       }
 
       if (activeScene.kind === "showcase_grid_card" && Array.isArray(p.stats)) {
@@ -316,13 +321,22 @@ function renderFrameToCanvas(
       if (activeCues.length > 0) {
         const capSize = Math.round((dna.captionStyle.fontSize ?? 56) * (w / 1080));
         const sz = dna.captionStyle.safeZonePx ?? { top: 80, bottom: 140, left: 48, right: 48 };
-        const yPos = dna.captionStyle.position === "top" ? sz.top + capSize : h - sz.bottom;
-        ctx.font = `800 ${capSize}px ${dna.typography.headlineFont}, sans-serif`;
-        ctx.textAlign = "center";
+        const yPos = dna.captionStyle.position === "top" ? Math.max(capSize * 0.8, sz.top + capSize * 0.72) : h - sz.bottom;
+        ctx.font = `${dna.typography.headlineWeight ?? 800} ${capSize}px ${dna.typography.headlineFont}, sans-serif`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
         ctx.shadowColor = "rgba(0,0,0,0.75)";
         ctx.shadowBlur = 18;
-        ctx.fillStyle = activeCues.some((c) => c.emphasis) ? dna.captionStyle.wordHighlight : dna.palette.text;
-        ctx.fillText(activeCues.map((c) => c.word).join(" "), w / 2, yPos);
+        const spaceW = ctx.measureText(" ").width;
+        const totalW =
+          activeCues.reduce((sum, c) => sum + ctx.measureText(c.word).width, 0) +
+          spaceW * Math.max(0, activeCues.length - 1);
+        let curX = (w - totalW) / 2;
+        for (const c of activeCues) {
+          ctx.fillStyle = c.emphasis ? dna.captionStyle.wordHighlight : dna.palette.text;
+          ctx.fillText(c.word, curX, yPos);
+          curX += ctx.measureText(c.word).width + spaceW;
+        }
         ctx.shadowBlur = 0;
       }
     }

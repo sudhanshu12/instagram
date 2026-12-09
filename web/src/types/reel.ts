@@ -22,6 +22,7 @@ export interface StyleDNA {
     referenceUrl?: string;
     extractedAt?: string;
     notes?: string;
+    preferredMiddleKind?: "kinetic" | "speaker";
   };
   palette: {
     background: string;
@@ -190,6 +191,7 @@ export interface StyleReferenceItem {
   summary: string;
   method: "gemini" | "pixel" | "preset";
   editRhythm?: EditRhythm | null;
+  preferredMiddleKind?: "kinetic" | "speaker";
 }
 
 export type TokenGroupKey = "palette" | "typography" | "framing" | "pacing" | "motion";
