@@ -391,16 +391,16 @@ function analyzePixelsToDNA(
     },
     captionStyle: {
       position: capPos,
-      fontSize: capPos === "top" ? 50 : 56,
+      fontSize: capPos === "top" ? 42 : 56,
       safeZonePx: {
-        top: capPos === "top" ? 10 : 80,
+        top: capPos === "top" ? 4 : 80,
         bottom: 140,
         left: 48,
         right: 48,
       },
       scrim: !isLight,
-      wordHighlight: rgbToHex(text[0] === 255 && accentLuma < 140 ? highlight : accent),
-      maxWordsPerLine: 3,
+      wordHighlight: !isLight && accentLuma < 175 ? rgbToHex(highlight) : rgbToHex(accent),
+      maxWordsPerLine: capPos === "top" ? 2 : 3,
     },
     speakerFraming: {
       kind: middleMode === "speaker" ? "rounded_card" : pace === "fast" ? "overlay" : "rounded_card",
@@ -644,6 +644,35 @@ export async function extractStyleFromVideoFile(
     const geminiResult = await extractStyleWithGemini(contactSheet, geminiKey.trim(), baseName);
     if (geminiResult) {
       geminiResult.dna.motionProfile.avgShotSeconds = avgShotSeconds;
+      if (hints.preferredMiddleKind === "speaker" && hints.borderColor) {
+        geminiResult.dna.palette.background = rgbToHex(hints.borderColor);
+        geminiResult.dna.backgroundEngine.kind = "flat";
+      }
+      if (hints.cardSurfaceColor) {
+        geminiResult.dna.palette.surface = rgbToHex(hints.cardSurfaceColor);
+      }
+      if (hints.detectedLightText) {
+        geminiResult.dna.palette.text = "#FFFFFF";
+        const whHex = geminiResult.dna.captionStyle.wordHighlight.replace("#", "");
+        if (whHex.length === 6) {
+          const whLuma = lumaOf([
+            parseInt(whHex.slice(0, 2), 16),
+            parseInt(whHex.slice(2, 4), 16),
+            parseInt(whHex.slice(4, 6), 16),
+          ]);
+          if (whLuma < 175) {
+            geminiResult.dna.captionStyle.wordHighlight = pixelResult.dna.captionStyle.wordHighlight;
+          }
+        }
+      }
+      if (hints.detectedCaptionPosition === "top") {
+        geminiResult.dna.captionStyle.position = "top";
+        geminiResult.dna.captionStyle.fontSize = 42;
+        geminiResult.dna.captionStyle.safeZonePx = {
+          ...geminiResult.dna.captionStyle.safeZonePx,
+          top: 4,
+        };
+      }
       geminiResult.dna.source = {
         ...geminiResult.dna.source,
         kind: geminiResult.dna.source?.kind ?? "reference_upload",
@@ -759,6 +788,7 @@ async function extractStyleWithGemini(
   const instruction = [
     "You analyse the visual STYLE of a reference video from sampled frames. Return STRICT JSON only.",
     "Describe ONLY visual tokens — colours, fonts, caption treatment, background treatment, pacing. Never copy logos, brands, or faces.",
+    "Sample `background` from the OUTER border/margin around cards or video clips, NOT from a bright room wall behind a speaker. Keep `text` bright (#FFFFFF) unless the outer backdrop is white/cream paper.",
     'Shape: { "dna": { "version": 1, "name": "short style name", "palette": { "background": "#RRGGBB", "surface": "#RRGGBB", "text": "#RRGGBB", "mutedText": "#RRGGBB", "accent": "#RRGGBB", "accentGradient": ["#RRGGBB", "#RRGGBB"], "hairline": "#RRGGBB", "highlight": "#RRGGBB" }, "typography": { "headlineFont": "Inter|Georgia|Courier New|JetBrains Mono|Space Grotesk", "bodyFont": "Inter|Georgia|Courier New|JetBrains Mono", "monoFont": "JetBrains Mono|Courier New", "headlineWeight": 800, "bodyWeight": 500 }, "captionStyle": { "position": "bottom|middle|top", "fontSize": 56, "safeZonePx": { "top": 80, "bottom": 140, "left": 48, "right": 48 }, "scrim": true, "wordHighlight": "#RRGGBB", "maxWordsPerLine": 3 }, "speakerFraming": { "kind": "rounded_card|cutout|split_screen|overlay", "borderRadius": 28, "rimLight": true }, "backgroundEngine": { "kind": "radial_glow_dither|grain|torn_paper|flat", "glowColor": "#RRGGBB" }, "motionProfile": { "springDamping": 100, "springStiffness": 200, "avgShotSeconds": 2.4 } }, "summary": "2-line summary of palette, captions, and pacing" }',
   ].join("\n");
 

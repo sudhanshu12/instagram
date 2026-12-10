@@ -184,6 +184,7 @@ function WordTimedCaptions({
   const sz = cap.safeZonePx ?? { top: 80, bottom: 140, left: 48, right: 48 };
   const anchorTop = cap.position === "top";
   const scaleFactor = width / 1080;
+  const baseFontSize = anchorTop ? Math.min(44, cap.fontSize ?? 42) : (cap.fontSize ?? 56);
 
   return (
     <div
@@ -192,15 +193,19 @@ function WordTimedCaptions({
         left: sz.left,
         right: sz.right,
         bottom: anchorTop ? undefined : sz.bottom,
-        top: anchorTop ? sz.top : undefined,
+        top: anchorTop ? Math.min(12, sz.top) : undefined,
         textAlign: "center",
         fontFamily: dna.typography.headlineFont,
         fontWeight: dna.typography.headlineWeight ?? 800,
-        fontSize: Math.round((cap.fontSize ?? 56) * Math.max(0.75, Math.min(1.15, scaleFactor))),
-        lineHeight: 1.15,
+        fontSize: Math.round(baseFontSize * Math.max(0.75, Math.min(1.15, scaleFactor))),
+        lineHeight: 1.12,
         letterSpacing: `${dna.typography.letterSpacing ?? -0.02}em`,
         color: dna.palette.text,
-        textShadow: cap.scrim ? "0 4px 24px rgba(0,0,0,0.72)" : undefined,
+        textShadow: cap.scrim
+          ? anchorTop
+            ? "0 2px 10px rgba(0,0,0,0.45)"
+            : "0 4px 24px rgba(0,0,0,0.72)"
+          : undefined,
         pointerEvents: "none",
       }}
     >

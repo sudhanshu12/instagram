@@ -33,6 +33,7 @@ import {
   buildDeterministicStoryboard,
   buildGeminiStoryboard,
 } from "./lib/timelineEngine";
+import { transcribeMediaWithGemini } from "./lib/audioTranscriber";
 import { ReelComposition } from "./remotion/ReelComposition";
 import type {
   AspectRatioKey,
@@ -266,10 +267,28 @@ export function App() {
     try {
       let nextTimeline: ProjectTimeline | null = null;
       let plannerUsed = "deterministic";
+      let transcribedCaptions = null;
+      let transcriptText: string | null = null;
 
       const useKineticMiddles = reference?.preferredMiddleKind !== "speaker";
+      const audioSourceUrl = firstAudio?.url || firstVideo?.url;
+
+      if (geminiKey.trim().length >= 20 && audioSourceUrl) {
+        setBuildStatus("Transcribing speech from your footage…");
+        const tr = await transcribeMediaWithGemini({
+          mediaUrl: audioSourceUrl,
+          apiKey: geminiKey.trim(),
+          maxSec: Math.min(27, firstVideo?.durationSec ?? 27),
+          fps: 30,
+        });
+        if (tr) {
+          transcribedCaptions = tr.captions;
+          transcriptText = tr.transcript;
+        }
+      }
 
       if (geminiKey.trim().length >= 20) {
+        setBuildStatus("Planning storyboard & styling with Gemini AI…");
         const aiRes = await buildGeminiStoryboard({
           apiKey: geminiKey.trim(),
           prompt: effectivePrompt,
@@ -279,6 +298,8 @@ export function App() {
           styleDNA,
           editRhythm: reference?.editRhythm ?? null,
           aspect,
+          transcribedCaptions,
+          transcriptText,
         });
         if (aiRes) {
           nextTimeline = aiRes.timeline;
@@ -297,6 +318,8 @@ export function App() {
           styleDNA,
           editRhythm: reference?.editRhythm ?? null,
           aspect,
+          transcribedCaptions,
+          transcriptText,
         });
         nextTimeline = built.timeline;
       }

@@ -39,7 +39,7 @@ export function buildCaptionsFromScript(
     const endFrame = Math.max(startFrame + 1, Math.min(total, Math.floor((i + 1) * per)));
     const emphasis = preserveEmphasisWords
       ? preserveEmphasisWords.has(`${i}:${word}`)
-      : i % 4 === 3 || (i === 0 && words.length > 2);
+      : i % 4 === 3;
     return { word, startFrame, endFrame, emphasis };
   });
 }
@@ -194,6 +194,8 @@ export function buildDeterministicStoryboard(params: {
   styleDNA: StyleDNA;
   editRhythm?: EditRhythm | null;
   aspect: AspectRatioKey;
+  transcribedCaptions?: CaptionCue[] | null;
+  transcriptText?: string | null;
 }): { timeline: ProjectTimeline; planner: "simple" } {
   const fps = 30 as const;
   const targetSec = params.hasRawVideo
@@ -302,7 +304,11 @@ export function buildDeterministicStoryboard(params: {
     }
   }
 
-  const captions = buildCaptionsFromScript(params.prompt, durationFrames);
+  const spokenText = (params.transcriptText && params.transcriptText.trim()) || params.prompt;
+  const captions =
+    params.transcribedCaptions && params.transcribedCaptions.length > 0
+      ? params.transcribedCaptions
+      : buildCaptionsFromScript(spokenText, durationFrames);
 
   const timeline: ProjectTimeline = {
     version: 1,
@@ -333,6 +339,8 @@ export async function buildGeminiStoryboard(params: {
   styleDNA: StyleDNA;
   editRhythm?: EditRhythm | null;
   aspect: AspectRatioKey;
+  transcribedCaptions?: CaptionCue[] | null;
+  transcriptText?: string | null;
 }): Promise<{ timeline: ProjectTimeline; planner: "gemini" } | null> {
   const fps = 30 as const;
   const targetSec = params.hasRawVideo ? Math.min(Math.max(8, params.rawDurationSec || 20), 27) : 18;
@@ -351,8 +359,13 @@ export async function buildGeminiStoryboard(params: {
         }`
       : 'No raw video was uploaded: NEVER use "video_clip" or "kinetic". Use speaker, browser_product_card, terminal_command_card, checklist_progress_card, showcase_grid_card, and comment_to_dm_card.',
     `Style summary: ${params.styleDNA.name} (${params.styleDNA.source?.notes || ""})`,
+    params.transcriptText
+      ? `Spoken transcript from the raw video audio (keep script faithful to what the speaker says and build visual beat cards summarizing their key points): ${params.transcriptText}`
+      : null,
     `User prompt: ${params.prompt}`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   for (const model of ["gemini-2.5-flash", "gemini-3.5-flash-lite"]) {
     const ctrl = new AbortController();
@@ -428,7 +441,10 @@ export async function buildGeminiStoryboard(params: {
         };
       });
 
-      const captions = buildCaptionsFromScript(parsed.script, durationFrames);
+      const captions =
+        params.transcribedCaptions && params.transcribedCaptions.length > 0
+          ? params.transcribedCaptions
+          : buildCaptionsFromScript(params.transcriptText || parsed.script, durationFrames);
       const timeline: ProjectTimeline = {
         version: 1,
         id: `reel-${Date.now()}`,
