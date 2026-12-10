@@ -275,7 +275,9 @@ export function App() {
       let transcribedCaptions = null;
       let transcriptText: string | null = null;
 
-      const useKineticMiddles = reference?.preferredMiddleKind !== "speaker";
+      const useKineticMiddles = /\b(captions?\s+only|only\s+captions|kinetic\s+captions)\b/i.test(
+        effectivePrompt
+      );
       const audioSourceUrl = firstAudio?.url || firstVideo?.url;
 
       if (geminiKey.trim().length >= 20 && audioSourceUrl) {

@@ -819,7 +819,7 @@ async function extractStyleWithGemini(
     if (base64) parts.push({ inlineData: { mimeType: "image/jpeg", data: base64 } });
   }
 
-  for (const model of ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]) {
+  for (const model of ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]) {
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => ctrl.abort(), 25000);
     try {

@@ -261,7 +261,9 @@ function renderFrameToCanvas(
       const cardH =
         activeScene.kind === "speaker"
           ? Math.round(420 * (w / 1080))
-          : Math.min(h * 0.56, 780);
+          : activeScene.kind === "checklist_progress_card"
+            ? Math.min(h * 0.52, Math.round(620 * (w / 1080)))
+            : Math.min(h * 0.58, Math.round(780 * (w / 1080)));
       const cx = (w - cardW) / 2;
       const cy = (h - cardH) / 2;
       ctx.save();
@@ -275,44 +277,179 @@ function renderFrameToCanvas(
         ctx.stroke();
       }
 
-      ctx.fillStyle = dna.palette.text;
-      ctx.textAlign = "center";
-      const hSize = Math.round(54 * (w / 1080));
-      ctx.font = `${dna.typography.headlineWeight ?? 800} ${hSize}px ${dna.typography.headlineFont}, sans-serif`;
+      if (activeScene.kind === "checklist_progress_card") {
+        const rows = Array.isArray(p.rows) ? p.rows : [];
+        const padX = Math.round(48 * (w / 1080));
+        ctx.fillStyle = dna.palette.text;
+        ctx.textAlign = "left";
+        const hSize = Math.round(48 * (w / 1080));
+        ctx.font = `${dna.typography.headlineWeight ?? 800} ${hSize}px ${dna.typography.headlineFont}, sans-serif`;
+        ctx.fillText(String(p.title || "Checklist"), cx + padX, cy + 92 * (w / 1080));
 
-      const title =
-        activeScene.kind === "comment_to_dm_card"
-          ? `Comment "${p.keyword || "LINK"}"`
-          : activeScene.kind === "terminal_command_card"
-            ? `$ ${p.prompt || "workflow"}`
+        rows.slice(0, 4).forEach((r: any, idx: number) => {
+          const ry = cy + (168 + idx * 82) * (w / 1080);
+          ctx.fillStyle = r.done ? dna.palette.accent : dna.palette.mutedText;
+          ctx.font = `700 ${Math.round(30 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
+          ctx.textAlign = "left";
+          ctx.fillText(r.done ? "✓" : "○", cx + padX, ry);
+          ctx.fillStyle = dna.palette.text;
+          ctx.font = `500 ${Math.round(30 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
+          ctx.fillText(String(r.label || ""), cx + padX + 38 * (w / 1080), ry);
+          if (r.count != null) {
+            ctx.fillStyle = dna.palette.accent;
+            ctx.font = `700 ${Math.round(30 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
+            ctx.textAlign = "right";
+            ctx.fillText(String(r.count), cx + cardW - padX, ry);
+          }
+          ctx.strokeStyle = dna.palette.hairline;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cx + padX, ry + 22 * (w / 1080));
+          ctx.lineTo(cx + cardW - padX, ry + 22 * (w / 1080));
+          ctx.stroke();
+        });
+
+        const barW = cardW - padX * 2;
+        const barY = cy + cardH - 58 * (w / 1080);
+        const pct = Math.min(1, Math.max(0, (local / Math.max(1, Math.min(45, dur))) * ((Number(p.progressPct ?? 100)) / 100)));
+        drawRoundedRect(ctx, cx + padX, barY, barW, 12 * (w / 1080), 6);
+        ctx.fillStyle = dna.palette.hairline;
+        ctx.fill();
+        if (pct > 0.01) {
+          drawRoundedRect(ctx, cx + padX, barY, barW * pct, 12 * (w / 1080), 6);
+          ctx.fillStyle = dna.palette.accent;
+          ctx.fill();
+        }
+      } else if (activeScene.kind === "terminal_command_card") {
+        const padX = Math.round(44 * (w / 1080));
+        let curY = cy + 78 * (w / 1080);
+        const badges = Array.isArray(p.badges) ? p.badges : [];
+        if (badges.length > 0) {
+          let bx = cx + padX;
+          ctx.font = `500 ${Math.round(20 * (w / 1080))}px ${dna.typography.monoFont}, monospace`;
+          ctx.textAlign = "left";
+          badges.slice(0, 3).forEach((b: string) => {
+            const tw = ctx.measureText(b).width + 24;
+            drawRoundedRect(ctx, bx, curY - 24 * (w / 1080), tw, 34 * (w / 1080), 17);
+            ctx.strokeStyle = dna.palette.accent;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = dna.palette.accent;
+            ctx.fillText(b, bx + 12, curY);
+            bx += tw + 12;
+          });
+          curY += 54 * (w / 1080);
+        }
+        ctx.textAlign = "left";
+        ctx.fillStyle = dna.palette.accent;
+        ctx.font = `700 ${Math.round(30 * (w / 1080))}px ${dna.typography.monoFont}, monospace`;
+        const cmdLines = wrapLines(ctx, `$ ${p.prompt || "run workflow"}`, cardW - padX * 2);
+        cmdLines.slice(0, 2).forEach((l, i) => ctx.fillText(l, cx + padX, curY + i * 38 * (w / 1080)));
+        curY += Math.max(1, cmdLines.slice(0, 2).length) * 44 * (w / 1080) + 12;
+
+        const logs: string[] = Array.isArray(p.logLines) ? p.logLines : [];
+        ctx.fillStyle = dna.palette.mutedText;
+        ctx.font = `500 ${Math.round(26 * (w / 1080))}px ${dna.typography.monoFont}, monospace`;
+        logs.filter((_, idx) => local >= idx * 14).slice(0, 4).forEach((l, i) => {
+          ctx.fillText(String(l), cx + padX, curY + i * 42 * (w / 1080));
+        });
+      } else if (activeScene.kind === "browser_product_card") {
+        const padX = Math.round(44 * (w / 1080));
+        const dotY = cy + 54 * (w / 1080);
+        ["#FF5F56", "#FFBD2E", "#27C93F"].forEach((col, i) => {
+          ctx.beginPath();
+          ctx.arc(cx + padX + i * 24, dotY, 6, 0, Math.PI * 2);
+          ctx.fillStyle = col;
+          ctx.fill();
+        });
+        ctx.textAlign = "left";
+        ctx.fillStyle = dna.palette.mutedText;
+        ctx.font = `500 ${Math.round(22 * (w / 1080))}px ${dna.typography.monoFont}, monospace`;
+        ctx.fillText(String(p.url || "example.com"), cx + padX + 80, dotY + 7);
+        ctx.fillStyle = dna.palette.text;
+        ctx.font = `800 ${Math.round(50 * (w / 1080))}px ${dna.typography.headlineFont}, sans-serif`;
+        ctx.fillText(String(p.title || "Product Showcase"), cx + padX, cy + 148 * (w / 1080));
+        const pills = Array.isArray(p.statPills) ? p.statPills : [];
+        let px = cx + padX;
+        pills.slice(0, 3).forEach((s: any) => {
+          const labelStr = `${s.value} ${s.label}`;
+          ctx.font = `600 ${Math.round(24 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
+          const pw = ctx.measureText(labelStr).width + 36;
+          drawRoundedRect(ctx, px, cy + 195 * (w / 1080), pw, 48 * (w / 1080), 24);
+          ctx.strokeStyle = dna.palette.hairline;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = dna.palette.accent;
+          ctx.fillText(String(s.value), px + 18, cy + 227 * (w / 1080));
+          const vw = ctx.measureText(`${s.value} `).width;
+          ctx.fillStyle = dna.palette.text;
+          ctx.fillText(String(s.label), px + 18 + vw, cy + 227 * (w / 1080));
+          px += pw + 12;
+        });
+        if (p.ctaLabel) {
+          ctx.font = `700 ${Math.round(26 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
+          const bw = Math.min(cardW - padX * 2, ctx.measureText(String(p.ctaLabel)).width + 52);
+          drawRoundedRect(ctx, cx + padX, cy + 290 * (w / 1080), bw, 56 * (w / 1080), 16);
+          ctx.fillStyle = dna.palette.accent;
+          ctx.fill();
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillText(String(p.ctaLabel), cx + padX + 26, cy + 326 * (w / 1080));
+        }
+      } else {
+        ctx.fillStyle = dna.palette.text;
+        ctx.textAlign = "center";
+        const hSize = Math.round(54 * (w / 1080));
+        ctx.font = `${dna.typography.headlineWeight ?? 800} ${hSize}px ${dna.typography.headlineFont}, sans-serif`;
+
+        const title =
+          activeScene.kind === "comment_to_dm_card"
+            ? `Comment "${p.keyword || "LINK"}"`
             : p.title || p.headline || activeScene.beat.toUpperCase();
 
-      const lines = wrapLines(ctx, title, cardW - 96);
-      const titleStartY = activeScene.kind === "speaker" ? cy + 150 : cy + 160;
-      lines.forEach((l, i) => ctx.fillText(l, w / 2, titleStartY + i * (hSize * 1.18)));
+        const lines = wrapLines(ctx, title, cardW - 96);
+        const titleStartY = activeScene.kind === "speaker" ? cy + 165 : cy + 110;
+        lines.forEach((l, i) => ctx.fillText(l, w / 2, titleStartY + i * (hSize * 1.18)));
 
-      const sub = p.subhead || p.url || p.dmText || p.prompt || "";
-      if (sub && activeScene.kind !== "terminal_command_card") {
-        ctx.fillStyle = dna.palette.mutedText;
-        ctx.font = `500 ${Math.round(30 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
-        const subLines = wrapLines(ctx, sub, cardW - 96);
-        const subStartY = activeScene.kind === "speaker" ? titleStartY + lines.length * (hSize * 1.18) + 32 : cy + 320;
-        subLines.slice(0, 3).forEach((l, i) => ctx.fillText(l, w / 2, subStartY + i * 40));
-      }
-
-      if (activeScene.kind === "showcase_grid_card" && Array.isArray(p.stats)) {
-        p.stats.slice(0, 4).forEach((s: any, idx: number) => {
-          const col = idx % 2;
-          const row = Math.floor(idx / 2);
-          const sx = cx + cardW * (col === 0 ? 0.28 : 0.72);
-          const sy = cy + 320 + row * 150;
-          ctx.fillStyle = dna.palette.accent;
-          ctx.font = `800 ${Math.round(52 * (w / 1080))}px ${dna.typography.headlineFont}, sans-serif`;
-          ctx.fillText(`${Math.round(enter * Number(s.value || 0))}${s.suffix ?? ""}`, sx, sy);
+        const sub = p.subhead || p.url || p.dmText || p.prompt || "";
+        if (sub && activeScene.kind !== "showcase_grid_card") {
           ctx.fillStyle = dna.palette.mutedText;
-          ctx.font = `500 ${Math.round(24 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
-          ctx.fillText(String(s.label || ""), sx, sy + 42);
-        });
+          ctx.font = `500 ${Math.round(28 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
+          const subLines = wrapLines(ctx, sub, cardW - 96);
+          const subStartY = activeScene.kind === "speaker" ? titleStartY + lines.length * (hSize * 1.18) + 28 : cy + 280;
+          subLines.slice(0, 3).forEach((l, i) => ctx.fillText(l, w / 2, subStartY + i * 38));
+        }
+
+        if (activeScene.kind === "showcase_grid_card" && Array.isArray(p.stats)) {
+          p.stats.slice(0, 4).forEach((s: any, idx: number) => {
+            const col = idx % 2;
+            const row = Math.floor(idx / 2);
+            const sx = cx + cardW * (col === 0 ? 0.28 : 0.72);
+            const sy = cy + 235 * (w / 1080) + row * 140 * (w / 1080);
+            ctx.fillStyle = dna.palette.accent;
+            ctx.textAlign = "center";
+            ctx.font = `800 ${Math.round(52 * (w / 1080))}px ${dna.typography.headlineFont}, sans-serif`;
+            ctx.fillText(`${Math.round(enter * Number(s.value || 0))}${s.suffix ?? ""}`, sx, sy);
+            ctx.fillStyle = dna.palette.mutedText;
+            ctx.font = `500 ${Math.round(24 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
+            ctx.fillText(String(s.label || ""), sx, sy + 38 * (w / 1080));
+          });
+          if (Array.isArray(p.tags) && p.tags.length > 0) {
+            ctx.font = `500 ${Math.round(20 * (w / 1080))}px ${dna.typography.bodyFont}, sans-serif`;
+            const widths = p.tags.slice(0, 3).map((t: string) => ctx.measureText(t).width + 28);
+            const totalTagW = widths.reduce((a: number, b: number) => a + b, 0) + Math.max(0, widths.length - 1) * 10;
+            let tx = w / 2 - totalTagW / 2;
+            const ty = cy + cardH - 58 * (w / 1080);
+            ctx.textAlign = "left";
+            p.tags.slice(0, 3).forEach((t: string, ti: number) => {
+              drawRoundedRect(ctx, tx, ty - 24 * (w / 1080), widths[ti], 34 * (w / 1080), 17);
+              ctx.fillStyle = `${dna.palette.accent}22`;
+              ctx.fill();
+              ctx.fillStyle = dna.palette.text;
+              ctx.fillText(t, tx + 14, ty);
+              tx += widths[ti] + 10;
+            });
+          }
+        }
       }
 
       ctx.restore();
@@ -394,12 +531,11 @@ async function buildMixedAudioTrack(params: {
       outR[i] = srcR[si];
     }
   } else {
-    // Copy each video_clip / kinetic scene's trimmed camera audio
+    // Keep speaker's camera audio running continuously underneath middle element cards too
     for (const s of timeline.scenes) {
-      if (s.kind !== "video_clip" && s.kind !== "kinetic") continue;
       const startSample = Math.max(0, Math.round((s.startFrame / fps) * sampleRate));
       const endSample = Math.min(lengthSamples, Math.round((s.endFrame / fps) * sampleRate));
-      const srcOffsetSec = Number(s.props?.videoStartSec ?? 0);
+      const srcOffsetSec = Number(s.props?.videoStartSec ?? s.startFrame / fps);
       const srcStartSample = Math.max(0, Math.round(srcOffsetSec * decoded.sampleRate));
       for (let i = startSample; i < endSample; i++) {
         const si = srcStartSample + Math.floor((i - startSample) * ratio);

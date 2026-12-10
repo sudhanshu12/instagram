@@ -99,13 +99,15 @@ function SyncedBlobVideo({
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
-    if (!visible) {
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 9999;
+    const clamped = Math.max(0, Math.min(targetTimeSec, Math.max(0, dur - 0.04)));
+
+    // Keep camera audio playing seamlessly across middle cards when no separate voiceover overrides it
+    const keepAudioPlaying = !muted;
+    if (!visible && !keepAudioPlaying) {
       if (!v.paused) v.pause();
       return;
     }
-
-    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 9999;
-    const clamped = Math.max(0, Math.min(targetTimeSec, Math.max(0, dur - 0.04)));
 
     if (isPlaying) {
       // Detect scene jump or large scrub (>0.45s drift) while playing smoothly
@@ -138,7 +140,7 @@ function SyncedBlobVideo({
       }
     }
     lastTargetRef.current = clamped;
-  }, [targetTimeSec, visible, isPlaying]);
+  }, [targetTimeSec, visible, isPlaying, muted]);
 
   return (
     <video
@@ -387,13 +389,20 @@ function SceneCard({
     borderRadius: dna.speakerFraming.borderRadius,
     color: dna.palette.text,
     fontFamily: dna.typography.bodyFont,
-    padding: dna.speakerFraming.borderWidth === 0 ? "56px 44px" : 40,
+    padding: dna.speakerFraming.borderWidth === 0 ? "52px 44px" : 40,
     width: "100%",
-    maxWidth: dna.speakerFraming.borderWidth === 0 ? 780 : 920,
+    maxWidth:
+      scene.kind === "speaker"
+        ? dna.speakerFraming.borderWidth === 0
+          ? 780
+          : 920
+        : dna.speakerFraming.borderWidth === 0
+          ? 860
+          : 920,
     boxShadow: dna.speakerFraming.rimLight
       ? `0 24px 60px rgba(0,0,0,0.45), 0 0 0 1px ${dna.palette.accent}22`
       : dna.speakerFraming.borderWidth === 0
-        ? "none"
+        ? "0 18px 44px rgba(0,0,0,0.22)"
         : "0 20px 44px rgba(0,0,0,0.22)",
     transform: `scale(${interpolate(enter, [0, 1], [0.96, 1])})`,
     opacity: enter,

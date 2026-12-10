@@ -184,6 +184,307 @@ export function defaultPropsForKind(kind: SceneKind): Record<string, any> {
   }
 }
 
+const META_PROMPT_RE =
+  /^(make|create|build|generate|edit|match|use)\b.*\b(reel|style\s*reference|reference\s*reel|style|template|antigravity)\b/i;
+
+const STOP_WORDS = new Set([
+  "the", "and", "for", "with", "that", "this", "from", "into", "your", "yours", "have", "has",
+  "had", "will", "what", "when", "where", "how", "why", "who", "most", "more", "very", "just",
+  "take", "look", "make", "reel", "style", "reference", "video", "using", "about", "there",
+  "their", "they", "them", "been", "were", "was", "are", "you", "here", "name", "mine",
+  "should", "would", "could", "used", "keep", "stay", "sure", "many", "some", "all", "not",
+  "but", "also", "too", "like", "really", "then", "than", "out", "now", "get", "got", "one",
+  "two", "each", "only", "much", "such", "own", "any", "can", "may", "our", "its", "her", "his",
+]);
+
+function isMetaInstruction(line: string): boolean {
+  const s = line.trim();
+  if (!s) return true;
+  if (META_PROMPT_RE.test(s)) return true;
+  if (/\bmatch(ing)?\s+(the\s+)?style\s+reference\b/i.test(s)) return true;
+  return false;
+}
+
+function toTitleCase(s: string): string {
+  return s.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
+function cleanCardPhrase(raw: string, fallback: string): string {
+  const trimmed = raw
+    .replace(/^(this is|here is|and|so|but|well)\s+(the\s+)?/i, "")
+    .replace(/[.!?,;:]+$/, "")
+    .trim();
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  while (words.length > 2 && STOP_WORDS.has(words[words.length - 1].toLowerCase())) {
+    words.pop();
+  }
+  const candidate = words.slice(0, 5).join(" ");
+  return candidate.split(/\s+/).length >= 2 ? toTitleCase(candidate) : fallback;
+}
+
+function extractDomainKeywordTags(text: string): string[] {
+  const words = text
+    .replace(/[^\w\s-]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w.toLowerCase()));
+  const unique: string[] = [];
+  for (const w of words) {
+    if (!unique.some((u) => u.toLowerCase() === w.toLowerCase())) {
+      unique.push(w.toUpperCase() === w ? w : toTitleCase(w));
+    }
+    if (unique.length >= 6) break;
+  }
+  return unique;
+}
+
+function extractNumericStats(text: string, fallbackTags: string[]): { label: string; value: number; suffix?: string }[] {
+  const found: { label: string; value: number; suffix?: string }[] = [];
+  const regex = /(\d+(?:\.\d+)?)\s*(%|x|k|m|h|s|\+)?\s+([A-Za-z][A-Za-z-]{2,18})/gi;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(text)) !== null && found.length < 4) {
+    const num = Math.round(Number(m[1]));
+    if (!Number.isFinite(num) || num <= 0) continue;
+    found.push({
+      value: num,
+      suffix: m[2] || "",
+      label: toTitleCase(m[3]),
+    });
+  }
+  if (found.length >= 2) return found;
+
+  const t1 = fallbackTags[0] || "Organic";
+  return [
+    { value: 3, suffix: "x", label: "Higher Retention" },
+    { value: 100, suffix: "%", label: `${t1} Signal` },
+    { value: 30, suffix: "fps", label: "Sharp Motion" },
+    { value: 5, suffix: "x", label: "Visual Clarity" },
+  ];
+}
+
+function buildDistilledMiddleScenes(params: {
+  prompt: string;
+  transcriptText?: string | null;
+  hasImage?: boolean;
+  firstImageUrl?: string;
+  enforceKineticMiddles: boolean;
+  hookEnd: number;
+  outroStart: number;
+  targetSec: number;
+  fps: number;
+}): Scene[] {
+  const {
+    prompt,
+    transcriptText,
+    hasImage,
+    firstImageUrl,
+    enforceKineticMiddles,
+    hookEnd,
+    outroStart,
+    targetSec,
+    fps,
+  } = params;
+
+  const promptLines = splitPromptLines(prompt).filter((l) => !isMetaInstruction(l));
+  const speechLines = transcriptText ? splitPromptLines(transcriptText).filter((l) => l.split(/\s+/).length >= 3) : [];
+  const usableLines = promptLines.length > 0 ? promptLines : speechLines;
+  const combinedSource = [...promptLines, ...speechLines].join(" ");
+  const tags = extractDomainKeywordTags(combinedSource);
+  const urlMatch = combinedSource.match(/((?:https?:\/\/)?(?:www\.)?[a-z0-9-]+(?:\.[a-z]{2,})+(?:\/[^\s,]+)?)/i);
+
+  const primaryTag = tags[0] || "Growth";
+  const secondaryTag = tags[1] || "Retention";
+  const headlineClean =
+    promptLines[0]
+      ? cleanCardPhrase(promptLines[0], `${primaryTag} Playbook`)
+      : tags.length >= 2
+        ? `${primaryTag} & ${secondaryTag}`
+        : `Core ${primaryTag} Lever`;
+  const isTechOrWorkflow = /\b(seo|ai|agent|prompt|code|repo|app|tool|workflow|hack|site|saas|script|build|api|traffic)\b/i.test(
+    combinedSource
+  );
+  const commentMatch = combinedSource.match(/comment\s+["“]?([A-Z0-9_-]{2,16})["”]?/i);
+  const stats = extractNumericStats(combinedSource, tags);
+
+  const count = enforceKineticMiddles ? Math.min(3, Math.max(2, usableLines.length || 2)) : 3;
+  const now = Date.now();
+  const out: Scene[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const startFrame = Math.round(hookEnd + ((outroStart - hookEnd) * i) / count);
+    const endFrame = Math.round(hookEnd + ((outroStart - hookEnd) * (i + 1)) / count);
+    const clipTime = {
+      videoStartSec: +(0.2 * targetSec + (startFrame - hookEnd) / fps).toFixed(2),
+      videoEndSec: +(0.2 * targetSec + (endFrame - hookEnd) / fps).toFixed(2),
+    };
+
+    if (enforceKineticMiddles) {
+      const line = usableLines[i] || headlineClean;
+      out.push({
+        id: `s${i + 2}-kinetic-${now}`,
+        beat: i === 0 ? "workflow" : "bridge",
+        kind: "kinetic",
+        startFrame,
+        endFrame,
+        props: { headline: line, subhead: "", ...clipTime },
+        audio: { source: "camera", tempo: 1 },
+        sfx: [{ kind: "pop", frame: startFrame }],
+      });
+      continue;
+    }
+
+    if (i === 0) {
+      if (urlMatch) {
+        out.push({
+          id: `s2-product-${now}`,
+          beat: "product",
+          kind: "browser_product_card",
+          startFrame,
+          endFrame,
+          props: {
+            url: urlMatch[1].replace(/^https?:\/\//i, ""),
+            title: headlineClean,
+            statPills: stats.slice(0, 3).map((s) => ({ label: s.label, value: `${s.value}${s.suffix ?? ""}` })),
+            ctaLabel: "Live Workflow",
+            ...clipTime,
+          },
+          audio: { source: "camera", tempo: 1 },
+          sfx: [{ kind: "pop", frame: startFrame }],
+        });
+      } else {
+        const subWords =
+          promptLines[1]
+            ? cleanCardPhrase(promptLines[1], "What most creators miss")
+            : tags.length >= 2
+              ? `${tags[0]} · ${tags[1]} Strategy`
+              : "Why this drives stronger results";
+        out.push({
+          id: `s2-core-${now}`,
+          beat: "workflow",
+          kind: "speaker",
+          startFrame,
+          endFrame,
+          props: {
+            headline: headlineClean,
+            subhead: subWords,
+            ...clipTime,
+          },
+          audio: { source: "camera", tempo: 1 },
+          sfx: [{ kind: "pop", frame: startFrame }],
+        });
+      }
+    } else if (i === 1) {
+      if (hasImage && firstImageUrl) {
+        out.push({
+          id: `s3-visual-${now}`,
+          beat: "workflow",
+          kind: "image_card",
+          startFrame,
+          endFrame,
+          props: {
+            headline: tags[0] ? `${tags[0]} Proof` : "Visual Proof",
+            subhead: tags.slice(0, 3).join(" · ") || "Key takeaway",
+            imageDataUrl: firstImageUrl,
+            ...clipTime,
+          },
+          audio: { source: "camera", tempo: 1 },
+          sfx: [{ kind: "pop", frame: startFrame }],
+        });
+      } else if (isTechOrWorkflow && promptLines.length >= 2) {
+        const stepLines = promptLines.slice(0, 3).map((l) => `✓ ${cleanCardPhrase(l, "Step Verified")}`);
+        out.push({
+          id: `s3-terminal-${now}`,
+          beat: "workflow",
+          kind: "terminal_command_card",
+          startFrame,
+          endFrame,
+          props: {
+            prompt: headlineClean.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+            badges: tags.slice(0, 2).length ? tags.slice(0, 2) : ["Automated", "Verified"],
+            logLines: stepLines.length >= 2 ? stepLines : ["✓ Pattern identified", "✓ Executed cleanly", "✓ Ready to scale"],
+            ...clipTime,
+          },
+          audio: { source: "camera", tempo: 1 },
+          sfx: [{ kind: "typing", frame: startFrame }],
+        });
+      } else {
+        const rows = [
+          {
+            label: promptLines[0]
+              ? cleanCardPhrase(promptLines[0], "Capture Attention Early")
+              : `${tags[0] || "Hook"} Signal Locked`,
+            done: true,
+            count: stats[0]?.value,
+          },
+          {
+            label: promptLines[1]
+              ? cleanCardPhrase(promptLines[1], "Compound Core Results")
+              : `${tags[1] || "Traffic"} Optimization`,
+            done: true,
+          },
+          {
+            label: promptLines[2]
+              ? cleanCardPhrase(promptLines[2], "Keep Retention High")
+              : "Watch Till The End",
+            done: true,
+          },
+        ];
+        out.push({
+          id: `s3-checklist-${now}`,
+          beat: "workflow",
+          kind: "checklist_progress_card",
+          startFrame,
+          endFrame,
+          props: {
+            title: `${primaryTag} Playbook`,
+            progressPct: 100,
+            rows,
+            ...clipTime,
+          },
+          audio: { source: "camera", tempo: 1 },
+          sfx: [{ kind: "pop", frame: startFrame }],
+        });
+      }
+    } else {
+      if (commentMatch) {
+        out.push({
+          id: `s4-dm-${now}`,
+          beat: "bridge",
+          kind: "comment_to_dm_card",
+          startFrame,
+          endFrame,
+          props: {
+            keyword: commentMatch[1].toUpperCase(),
+            prompt: "Comment below for the full breakdown.",
+            dmText: "Sent to your DMs!",
+            handle: "@creator",
+            ...clipTime,
+          },
+          audio: { source: "camera", tempo: 1 },
+          sfx: [{ kind: "ding", frame: startFrame }],
+        });
+      } else {
+        const cleanTags = tags.slice(0, 3);
+        out.push({
+          id: `s4-showcase-${now}`,
+          beat: "bridge",
+          kind: "showcase_grid_card",
+          startFrame,
+          endFrame,
+          props: {
+            title: `${primaryTag} Impact`,
+            stats: stats.slice(0, 4),
+            tags: cleanTags.length >= 2 ? cleanTags : ["High Signal", "Fast Execution", "Proven"],
+            ...clipTime,
+          },
+          audio: { source: "camera", tempo: 1 },
+          sfx: [{ kind: "ding", frame: startFrame }],
+        });
+      }
+    }
+  }
+  return out;
+}
+
 export function buildDeterministicStoryboard(params: {
   prompt: string;
   rawDurationSec?: number;
@@ -202,8 +503,10 @@ export function buildDeterministicStoryboard(params: {
     ? Math.min(Math.max(8, params.rawDurationSec || 20), 27)
     : 18;
   const durationFrames = Math.round(targetSec * fps);
-  const lines = splitPromptLines(params.prompt);
-  const safeLines = lines.length ? lines : ["Stop scrolling.", "Watch how this works.", "Comment LINK below."];
+  const rawPromptLines = splitPromptLines(params.prompt).filter((l) => !isMetaInstruction(l));
+  const speechLines = params.transcriptText ? splitPromptLines(params.transcriptText) : [];
+  const lines = rawPromptLines.length > 0 ? rawPromptLines : speechLines;
+  const safeLines = lines.length ? lines : ["Watch this workflow.", "See the breakdown.", "Follow for more."];
   const dim = ASPECT_DIMENSIONS[params.aspect];
 
   let scenes: Scene[] = [];
@@ -211,36 +514,6 @@ export function buildDeterministicStoryboard(params: {
   if (params.hasRawVideo) {
     const hookEnd = Math.round(durationFrames * 0.2);
     const outroStart = Math.round(durationFrames * 0.85);
-    const transcriptLines = params.transcriptText ? splitPromptLines(params.transcriptText) : [];
-    let middleLines =
-      transcriptLines.length >= 2
-        ? transcriptLines.slice(0, 3)
-        : safeLines.length >= 3
-          ? safeLines.slice(1, -1)
-          : [safeLines[0]];
-    if (!params.enforceKineticMiddles && middleLines.length < 2) {
-      const sourceText = (params.transcriptText && params.transcriptText.trim()) || params.prompt;
-      const clauses = sourceText
-        .split(/[.,;!?\n]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (clauses.length >= 2) {
-        middleLines = clauses.slice(0, 3);
-      } else {
-        const allWords = sourceText.split(/\s+/).filter(Boolean);
-        if (allWords.length >= 8) {
-          const third = Math.ceil(allWords.length / 3);
-          middleLines = [
-            allWords.slice(0, third).join(" "),
-            allWords.slice(third, third * 2).join(" "),
-            allWords.slice(third * 2).join(" "),
-          ].filter(Boolean);
-        } else {
-          middleLines = ["Core Message", "Visual Engagement", "Key Takeaway"];
-        }
-      }
-    }
-    const m = middleLines.length;
 
     scenes.push({
       id: `s1-hook-${Date.now()}`,
@@ -258,29 +531,19 @@ export function buildDeterministicStoryboard(params: {
       sfx: [{ kind: "whoosh", frame: 0 }],
     });
 
-    middleLines.forEach((line, i) => {
-      const startFrame = Math.round(hookEnd + ((outroStart - hookEnd) * i) / m);
-      const endFrame = Math.round(hookEnd + ((outroStart - hookEnd) * (i + 1)) / m);
-      const words = line.split(/\s+/).filter(Boolean);
-      const splitAt = Math.min(4, Math.max(2, Math.ceil(words.length / 2)));
-      const shortHeadline = words.slice(0, splitAt).join(" ");
-      const subhead = words.length > splitAt ? words.slice(splitAt).join(" ") : "";
-      scenes.push({
-        id: `s${i + 2}-${params.enforceKineticMiddles ? "kinetic" : "card"}-${Date.now()}`,
-        beat: i === 0 ? "workflow" : "bridge",
-        kind: params.enforceKineticMiddles ? "kinetic" : "speaker",
-        startFrame,
-        endFrame,
-        props: {
-          headline: shortHeadline,
-          subhead,
-          videoStartSec: +(0.2 * targetSec + (startFrame - hookEnd) / fps).toFixed(2),
-          videoEndSec: +(0.2 * targetSec + (endFrame - hookEnd) / fps).toFixed(2),
-        },
-        audio: { source: "camera", tempo: 1 },
-        sfx: [{ kind: "pop", frame: startFrame }],
-      });
-    });
+    scenes.push(
+      ...buildDistilledMiddleScenes({
+        prompt: params.prompt,
+        transcriptText: params.transcriptText,
+        hasImage: params.hasImage,
+        firstImageUrl: params.firstImageUrl,
+        enforceKineticMiddles: params.enforceKineticMiddles,
+        hookEnd,
+        outroStart,
+        targetSec,
+        fps,
+      })
+    );
 
     scenes.push({
       id: `s-outro-${Date.now()}`,
@@ -333,7 +596,9 @@ export function buildDeterministicStoryboard(params: {
     }
   }
 
-  const spokenText = (params.transcriptText && params.transcriptText.trim()) || params.prompt;
+  const spokenText =
+    (params.transcriptText && params.transcriptText.trim()) ||
+    (rawPromptLines.length > 0 ? rawPromptLines.join(" ") : safeLines.join(" "));
   const captions =
     params.transcribedCaptions && params.transcribedCaptions.length > 0
       ? params.transcribedCaptions
@@ -384,19 +649,19 @@ export async function buildGeminiStoryboard(params: {
       ? `The user uploaded raw video (${targetSec.toFixed(1)}s). First and last scenes MUST be kind "video_clip". ${
           params.enforceKineticMiddles
             ? 'Every middle scene MUST be kind "kinetic" (full-bleed footage with giant kinetic captions).'
-            : 'Every middle scene (2 to 3 scenes) MUST be kind "speaker" (a clean centered card with a punchy 2-4 word "headline" AND a 2-5 word "subhead" summarizing the key takeaway — matching the reference cards). Never use "kinetic" or "video_clip" in the middle.'
+            : 'For middle scenes (2 to 3 scenes), build rich visual motion graphic cards matching the extracted StyleDNA palette — choose from "speaker", "checklist_progress_card", "showcase_grid_card", "terminal_command_card", "browser_product_card", or "comment_to_dm_card" with full structured props (stats/rows/logLines/headline/subhead) summarizing key points cleanly. NEVER copy broken transcript fragments verbatim onto cards, and NEVER output meta-instructions like "match style reference". Never use "kinetic" or "video_clip" in the middle.'
         }`
       : 'No raw video was uploaded: NEVER use "video_clip" or "kinetic". Use speaker, browser_product_card, terminal_command_card, checklist_progress_card, showcase_grid_card, and comment_to_dm_card.',
     `Style summary: ${params.styleDNA.name} (${params.styleDNA.source?.notes || ""})`,
     params.transcriptText
-      ? `Spoken transcript from the raw video audio (keep script faithful to what the speaker says and build visual beat cards summarizing their key points): ${params.transcriptText}`
+      ? `Spoken transcript from the raw video audio (keep script faithful to what the speaker says and build visual motion cards summarizing their key points): ${params.transcriptText}`
       : null,
     `User prompt: ${params.prompt}`,
   ]
     .filter(Boolean)
     .join("\n");
 
-  for (const model of ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]) {
+  for (const model of ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]) {
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => ctrl.abort(), 25000);
     try {
@@ -447,14 +712,13 @@ export async function buildGeminiStoryboard(params: {
           headline: String(s.headline || defaults.headline || "Beat"),
           subhead: String(s.subhead || defaults.subhead || ""),
         };
-        if (kind === "video_clip" || kind === "kinetic") {
-          props.videoStartSec = +(
-            typeof s.videoStartSec === "number" ? s.videoStartSec : (startFrame / fps)
-          ).toFixed(2);
-          props.videoEndSec = +(
-            typeof s.videoEndSec === "number" ? s.videoEndSec : (endFrame / fps)
-          ).toFixed(2);
-        }
+        // Keep exact time offset in camera audio continuously across middle cards too
+        props.videoStartSec = +(
+          typeof s.videoStartSec === "number" ? s.videoStartSec : startFrame / fps
+        ).toFixed(2);
+        props.videoEndSec = +(
+          typeof s.videoEndSec === "number" ? s.videoEndSec : endFrame / fps
+        ).toFixed(2);
         return {
           id: `s${i + 1}-ai-${Date.now()}`,
           beat: ["hook", "product", "workflow", "bridge", "cta", "custom"].includes(s.beat)
@@ -630,7 +894,7 @@ export async function applyRevisionPatch(params: {
       `User revision request: ${text}`,
     ].join("\n");
 
-    for (const model of ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]) {
+    for (const model of ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]) {
       const ctrl = new AbortController();
       const timer = window.setTimeout(() => ctrl.abort(), 25000);
       try {

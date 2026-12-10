@@ -108,7 +108,7 @@ export async function transcribeMediaWithGemini(params: {
       `Audio duration is ${audio.dur.toFixed(2)} seconds. Keep every word timestamp inside [0, ${audio.dur.toFixed(2)}].`,
     ].join("\n");
 
-    for (const model of ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]) {
+    for (const model of ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]) {
       const ctrl = new AbortController();
       const timer = window.setTimeout(() => ctrl.abort(), 30000);
       try {
@@ -181,15 +181,26 @@ export async function transcribeMediaWithGemini(params: {
 }
 
 let whisperPipelinePromise: Promise<any> | null = null;
+let whisperIsMultilingual = false;
 
 async function getWhisperPipeline() {
   if (!whisperPipelinePromise) {
     whisperPipelinePromise = (async () => {
       const { pipeline, env } = await import("@huggingface/transformers");
       env.allowLocalModels = false;
-      return pipeline("automatic-speech-recognition", "onnx-community/whisper-tiny.en", {
-        dtype: "q8",
-      });
+      try {
+        const pipe = await pipeline("automatic-speech-recognition", "onnx-community/whisper-base", {
+          dtype: "q8",
+        });
+        whisperIsMultilingual = true;
+        return pipe;
+      } catch (baseErr) {
+        console.warn("[whisper] whisper-base load failed, falling back to whisper-tiny.en:", baseErr);
+        whisperIsMultilingual = false;
+        return await pipeline("automatic-speech-recognition", "onnx-community/whisper-tiny.en", {
+          dtype: "q8",
+        });
+      }
     })().catch((err) => {
       console.warn("[whisper] pipeline load failed:", err);
       whisperPipelinePromise = null;
@@ -218,18 +229,19 @@ export async function transcribeLocallyWithWhisper(params: {
     onStatus?.("Transcribing speech in browser (Whisper)…");
     const run = async () => {
       const transcriber = await getWhisperPipeline();
+      const opts = whisperIsMultilingual
+        ? { language: "english", task: "transcribe", chunk_length_s: 30, stride_length_s: 5 }
+        : { chunk_length_s: 30, stride_length_s: 5 };
       try {
         return await transcriber(audio.pcm, {
+          ...opts,
           return_timestamps: "word",
-          chunk_length_s: 30,
-          stride_length_s: 5,
         });
       } catch (wordErr) {
         console.warn("[whisper] word timestamps unavailable, falling back to segment timestamps:", wordErr);
         return await transcriber(audio.pcm, {
+          ...opts,
           return_timestamps: true,
-          chunk_length_s: 30,
-          stride_length_s: 5,
         });
       }
     };
