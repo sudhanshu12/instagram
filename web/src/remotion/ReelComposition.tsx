@@ -185,7 +185,7 @@ function WordTimedCaptions({
   const sz = cap.safeZonePx ?? { top: 80, bottom: 140, left: 48, right: 48 };
   const anchorTop = cap.position === "top";
   const scaleFactor = width / 1080;
-  const baseFontSize = anchorTop ? Math.min(46, cap.fontSize ?? 46) : (cap.fontSize ?? 56);
+  const baseFontSize = anchorTop ? Math.min(42, cap.fontSize ?? 42) : (cap.fontSize ?? 56);
 
   return (
     <div
@@ -194,7 +194,7 @@ function WordTimedCaptions({
         left: sz.left,
         right: sz.right,
         bottom: anchorTop ? undefined : sz.bottom,
-        top: anchorTop ? Math.min(8, sz.top) : undefined,
+        top: anchorTop ? Math.min(5, sz.top) : undefined,
         textAlign: "center",
         fontFamily: dna.typography.headlineFont,
         fontWeight: dna.typography.headlineWeight ?? 800,
@@ -425,8 +425,8 @@ function SceneCard({
             style={{
               fontFamily: dna.typography.headlineFont,
               fontWeight: dna.typography.headlineWeight ?? 800,
-              fontSize: 64,
-              lineHeight: 1.1,
+              fontSize: dna.speakerFraming.borderWidth === 0 ? 54 : 64,
+              lineHeight: 1.12,
               letterSpacing: `${dna.typography.letterSpacing ?? -0.02}em`,
               margin: 0,
             }}
@@ -445,7 +445,14 @@ function SceneCard({
             />
           )}
           {p.subhead && (
-            <p style={{ color: dna.palette.mutedText, fontSize: 32, marginTop: 20, marginBottom: 0 }}>
+            <p
+              style={{
+                color: dna.palette.mutedText,
+                fontSize: dna.speakerFraming.borderWidth === 0 ? 28 : 32,
+                marginTop: 18,
+                marginBottom: 0,
+              }}
+            >
               {p.subhead}
             </p>
           )}

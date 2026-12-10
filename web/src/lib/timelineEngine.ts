@@ -211,7 +211,13 @@ export function buildDeterministicStoryboard(params: {
   if (params.hasRawVideo) {
     const hookEnd = Math.round(durationFrames * 0.2);
     const outroStart = Math.round(durationFrames * 0.85);
-    let middleLines = safeLines.length >= 3 ? safeLines.slice(1, -1) : [safeLines[0]];
+    const transcriptLines = params.transcriptText ? splitPromptLines(params.transcriptText) : [];
+    let middleLines =
+      transcriptLines.length >= 2
+        ? transcriptLines.slice(0, 3)
+        : safeLines.length >= 3
+          ? safeLines.slice(1, -1)
+          : [safeLines[0]];
     if (!params.enforceKineticMiddles && middleLines.length < 2) {
       const sourceText = (params.transcriptText && params.transcriptText.trim()) || params.prompt;
       const clauses = sourceText
@@ -222,9 +228,13 @@ export function buildDeterministicStoryboard(params: {
         middleLines = clauses.slice(0, 3);
       } else {
         const allWords = sourceText.split(/\s+/).filter(Boolean);
-        if (allWords.length >= 6) {
-          const half = Math.ceil(allWords.length / 2);
-          middleLines = [allWords.slice(0, half).join(" "), allWords.slice(half).join(" ")];
+        if (allWords.length >= 8) {
+          const third = Math.ceil(allWords.length / 3);
+          middleLines = [
+            allWords.slice(0, third).join(" "),
+            allWords.slice(third, third * 2).join(" "),
+            allWords.slice(third * 2).join(" "),
+          ].filter(Boolean);
         } else {
           middleLines = ["Core Message", "Visual Engagement", "Key Takeaway"];
         }
@@ -252,8 +262,9 @@ export function buildDeterministicStoryboard(params: {
       const startFrame = Math.round(hookEnd + ((outroStart - hookEnd) * i) / m);
       const endFrame = Math.round(hookEnd + ((outroStart - hookEnd) * (i + 1)) / m);
       const words = line.split(/\s+/).filter(Boolean);
-      const shortHeadline = words.slice(0, 5).join(" ");
-      const subhead = words.length > 5 ? words.slice(5).join(" ") : "";
+      const splitAt = Math.min(4, Math.max(2, Math.ceil(words.length / 2)));
+      const shortHeadline = words.slice(0, splitAt).join(" ");
+      const subhead = words.length > splitAt ? words.slice(splitAt).join(" ") : "";
       scenes.push({
         id: `s${i + 2}-${params.enforceKineticMiddles ? "kinetic" : "card"}-${Date.now()}`,
         beat: i === 0 ? "workflow" : "bridge",
@@ -373,7 +384,7 @@ export async function buildGeminiStoryboard(params: {
       ? `The user uploaded raw video (${targetSec.toFixed(1)}s). First and last scenes MUST be kind "video_clip". ${
           params.enforceKineticMiddles
             ? 'Every middle scene MUST be kind "kinetic" (full-bleed footage with giant kinetic captions).'
-            : "Middle scenes may be kinetic or structured UI cards."
+            : 'Every middle scene (2 to 3 scenes) MUST be kind "speaker" (a clean centered card with a punchy 2-4 word "headline" AND a 2-5 word "subhead" summarizing the key takeaway — matching the reference cards). Never use "kinetic" or "video_clip" in the middle.'
         }`
       : 'No raw video was uploaded: NEVER use "video_clip" or "kinetic". Use speaker, browser_product_card, terminal_command_card, checklist_progress_card, showcase_grid_card, and comment_to_dm_card.',
     `Style summary: ${params.styleDNA.name} (${params.styleDNA.source?.notes || ""})`,
@@ -385,7 +396,7 @@ export async function buildGeminiStoryboard(params: {
     .filter(Boolean)
     .join("\n");
 
-  for (const model of ["gemini-2.5-flash", "gemini-3.5-flash-lite"]) {
+  for (const model of ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]) {
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => ctrl.abort(), 25000);
     try {
@@ -407,7 +418,8 @@ export async function buildGeminiStoryboard(params: {
       const json = await resp.json();
       const text = (json.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("");
       if (!text.trim()) continue;
-      const parsed = JSON.parse(text);
+      const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+      const parsed = JSON.parse(cleaned);
       if (!parsed || typeof parsed.script !== "string" || !Array.isArray(parsed.scenes) || parsed.scenes.length === 0) {
         continue;
       }
@@ -421,6 +433,8 @@ export async function buildGeminiStoryboard(params: {
           if (i === 0 || i === n - 1) kind = "video_clip";
           else if (params.enforceKineticMiddles && (kind === "speaker" || kind === "image_card")) {
             kind = "kinetic";
+          } else if (!params.enforceKineticMiddles && (kind === "kinetic" || kind === "video_clip")) {
+            kind = "speaker";
           }
         } else if (kind === "video_clip" || kind === "kinetic") {
           kind = "speaker";
@@ -616,7 +630,7 @@ export async function applyRevisionPatch(params: {
       `User revision request: ${text}`,
     ].join("\n");
 
-    for (const model of ["gemini-2.5-flash", "gemini-3.5-flash-lite"]) {
+    for (const model of ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]) {
       const ctrl = new AbortController();
       const timer = window.setTimeout(() => ctrl.abort(), 25000);
       try {
@@ -639,7 +653,8 @@ export async function applyRevisionPatch(params: {
         const rawText = (json.candidates?.[0]?.content?.parts || [])
           .map((p: any) => p.text || "")
           .join("");
-        const patch = JSON.parse(rawText);
+        const cleaned = rawText.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+        const patch = JSON.parse(cleaned);
         if (patch.styleDNA) {
           if (patch.styleDNA.palette) Object.assign(nextDna.palette, patch.styleDNA.palette);
           if (patch.styleDNA.captionStyle) {

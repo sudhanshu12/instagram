@@ -33,7 +33,7 @@ import {
   buildDeterministicStoryboard,
   buildGeminiStoryboard,
 } from "./lib/timelineEngine";
-import { transcribeMediaWithGemini } from "./lib/audioTranscriber";
+import { transcribeLocallyWithWhisper, transcribeMediaWithGemini, warmUpWhisper } from "./lib/audioTranscriber";
 import { ReelComposition } from "./remotion/ReelComposition";
 import type {
   AspectRatioKey,
@@ -200,7 +200,12 @@ export function App() {
         ...meta,
       });
     }
-    if (added.length) setAssets((prev) => [...prev, ...added]);
+    if (added.length) {
+      setAssets((prev) => [...prev, ...added]);
+      if (added.some((a) => a.kind === "video" || a.kind === "audio") && !geminiKey) {
+        warmUpWhisper();
+      }
+    }
   };
 
   const handleRemoveAsset = (id: string) => {
@@ -274,7 +279,7 @@ export function App() {
       const audioSourceUrl = firstAudio?.url || firstVideo?.url;
 
       if (geminiKey.trim().length >= 20 && audioSourceUrl) {
-        setBuildStatus("Transcribing speech from your footage…");
+        setBuildStatus("Transcribing speech from your footage (Gemini)…");
         const tr = await transcribeMediaWithGemini({
           mediaUrl: audioSourceUrl,
           apiKey: geminiKey.trim(),
@@ -284,6 +289,19 @@ export function App() {
         if (tr) {
           transcribedCaptions = tr.captions;
           transcriptText = tr.transcript;
+        }
+      }
+
+      if (!transcribedCaptions && audioSourceUrl) {
+        const localTr = await transcribeLocallyWithWhisper({
+          mediaUrl: audioSourceUrl,
+          maxSec: Math.min(27, firstVideo?.durationSec ?? 27),
+          fps: 30,
+          onStatus: (msg) => setBuildStatus(msg),
+        });
+        if (localTr) {
+          transcribedCaptions = localTr.captions;
+          transcriptText = localTr.transcript;
         }
       }
 
@@ -337,10 +355,11 @@ export function App() {
           })`
         : `Preset "${styleDNA.name}"`;
 
+      const capSrcMsg = transcribedCaptions ? "real speech captions" : "prompt captions";
       setBuildStatus(
         `Reel ready (${plannerUsed}) · ${styleMsg} · ${nextTimeline.scenes.length} beats · ${
           nextTimeline.captions.length
-        } word cues.`
+        } word cues (${capSrcMsg}).`
       );
 
       setTimeout(() => {

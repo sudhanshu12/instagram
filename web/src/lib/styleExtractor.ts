@@ -397,9 +397,9 @@ function analyzePixelsToDNA(
     },
     captionStyle: {
       position: capPos,
-      fontSize: capPos === "top" ? 46 : 56,
+      fontSize: capPos === "top" ? 42 : 56,
       safeZonePx: {
-        top: capPos === "top" ? 2 : 80,
+        top: capPos === "top" ? 5 : 80,
         bottom: 140,
         left: 48,
         right: 48,
@@ -671,6 +671,9 @@ export async function extractStyleFromVideoFile(
       }
       if (hints.cardSurfaceColor) {
         geminiResult.dna.palette.surface = rgbToHex(hints.cardSurfaceColor);
+        if (lumaOf(hints.cardSurfaceColor) < 100) {
+          geminiResult.dna.palette.mutedText = "#A3A8B0";
+        }
       }
       if (hints.captionAccentColor) {
         const hex = rgbToHex(hints.captionAccentColor);
@@ -683,12 +686,12 @@ export async function extractStyleFromVideoFile(
       }
       if (hints.detectedCaptionPosition === "top") {
         geminiResult.dna.captionStyle.position = "top";
-        geminiResult.dna.captionStyle.fontSize = 46;
+        geminiResult.dna.captionStyle.fontSize = 42;
         geminiResult.dna.captionStyle.maxWordsPerLine = 1;
         geminiResult.dna.captionStyle.scrim = false;
         geminiResult.dna.captionStyle.safeZonePx = {
           ...geminiResult.dna.captionStyle.safeZonePx,
-          top: 2,
+          top: 5,
         };
       }
       geminiResult.dna.source = {
@@ -816,7 +819,7 @@ async function extractStyleWithGemini(
     if (base64) parts.push({ inlineData: { mimeType: "image/jpeg", data: base64 } });
   }
 
-  for (const model of ["gemini-2.5-flash", "gemini-3.5-flash-lite"]) {
+  for (const model of ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]) {
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => ctrl.abort(), 25000);
     try {
@@ -838,7 +841,8 @@ async function extractStyleWithGemini(
       const json = await resp.json();
       const text = (json.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("");
       if (!text.trim()) continue;
-      const parsed = JSON.parse(text);
+      const cleaned = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+      const parsed = JSON.parse(cleaned);
       const validated = validateStyleDNA(parsed);
       if (validated) {
         if (!validated.dna.name || validated.dna.name === "Reference Style") {
