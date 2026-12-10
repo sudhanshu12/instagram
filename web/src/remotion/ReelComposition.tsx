@@ -177,14 +177,15 @@ function WordTimedCaptions({
 }: Pick<ReelInputProps, "styleDNA" | "timeline">) {
   const frame = useCurrentFrame();
   const { width } = useVideoConfig();
-  const active = timeline.captions.filter((c) => frame >= c.startFrame && frame < c.endFrame);
-  if (active.length === 0) return null;
-
   const cap = dna.captionStyle;
+  const rawActive = timeline.captions.filter((c) => frame >= c.startFrame && frame < c.endFrame);
+  if (rawActive.length === 0) return null;
+  const active = rawActive.slice(-(cap.maxWordsPerLine ?? 3));
+
   const sz = cap.safeZonePx ?? { top: 80, bottom: 140, left: 48, right: 48 };
   const anchorTop = cap.position === "top";
   const scaleFactor = width / 1080;
-  const baseFontSize = anchorTop ? Math.min(44, cap.fontSize ?? 42) : (cap.fontSize ?? 56);
+  const baseFontSize = anchorTop ? Math.min(46, cap.fontSize ?? 46) : (cap.fontSize ?? 56);
 
   return (
     <div
@@ -193,7 +194,7 @@ function WordTimedCaptions({
         left: sz.left,
         right: sz.right,
         bottom: anchorTop ? undefined : sz.bottom,
-        top: anchorTop ? Math.min(12, sz.top) : undefined,
+        top: anchorTop ? Math.min(8, sz.top) : undefined,
         textAlign: "center",
         fontFamily: dna.typography.headlineFont,
         fontWeight: dna.typography.headlineWeight ?? 800,
@@ -380,16 +381,20 @@ function SceneCard({
 
   const card: React.CSSProperties = {
     background: dna.palette.surface,
-    border: `${dna.speakerFraming.borderWidth ?? 1}px solid ${dna.palette.hairline}`,
+    border: dna.speakerFraming.borderWidth
+      ? `${dna.speakerFraming.borderWidth}px solid ${dna.palette.hairline}`
+      : "none",
     borderRadius: dna.speakerFraming.borderRadius,
     color: dna.palette.text,
     fontFamily: dna.typography.bodyFont,
-    padding: 40,
+    padding: dna.speakerFraming.borderWidth === 0 ? "56px 44px" : 40,
     width: "100%",
-    maxWidth: 920,
+    maxWidth: dna.speakerFraming.borderWidth === 0 ? 780 : 920,
     boxShadow: dna.speakerFraming.rimLight
       ? `0 24px 60px rgba(0,0,0,0.45), 0 0 0 1px ${dna.palette.accent}22`
-      : "0 20px 44px rgba(0,0,0,0.22)",
+      : dna.speakerFraming.borderWidth === 0
+        ? "none"
+        : "0 20px 44px rgba(0,0,0,0.22)",
     transform: `scale(${interpolate(enter, [0, 1], [0.96, 1])})`,
     opacity: enter,
     position: "relative",

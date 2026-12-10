@@ -269,9 +269,11 @@ function renderFrameToCanvas(
       drawRoundedRect(ctx, cx, cy, cardW, cardH, dna.speakerFraming.borderRadius);
       ctx.fillStyle = dna.palette.surface;
       ctx.fill();
-      ctx.lineWidth = dna.speakerFraming.borderWidth ?? 2;
-      ctx.strokeStyle = dna.palette.hairline;
-      ctx.stroke();
+      if (dna.speakerFraming.borderWidth) {
+        ctx.lineWidth = dna.speakerFraming.borderWidth;
+        ctx.strokeStyle = dna.palette.hairline;
+        ctx.stroke();
+      }
 
       ctx.fillStyle = dna.palette.text;
       ctx.textAlign = "center";
@@ -317,16 +319,19 @@ function renderFrameToCanvas(
     }
 
     if (activeScene.kind !== "kinetic") {
-      const activeCues = timeline.captions.filter((c) => frame >= c.startFrame && frame < c.endFrame);
+      const rawActive = timeline.captions.filter((c) => frame >= c.startFrame && frame < c.endFrame);
+      const activeCues = rawActive.slice(-(dna.captionStyle.maxWordsPerLine ?? 3));
       if (activeCues.length > 0) {
         const capSize = Math.round((dna.captionStyle.fontSize ?? 56) * (w / 1080));
         const sz = dna.captionStyle.safeZonePx ?? { top: 80, bottom: 140, left: 48, right: 48 };
-        const yPos = dna.captionStyle.position === "top" ? Math.max(capSize * 0.8, sz.top + capSize * 0.72) : h - sz.bottom;
+        const yPos = dna.captionStyle.position === "top" ? Math.max(capSize * 0.85, sz.top + capSize * 0.85) : h - sz.bottom;
         ctx.font = `${dna.typography.headlineWeight ?? 800} ${capSize}px ${dna.typography.headlineFont}, sans-serif`;
         ctx.textAlign = "left";
         ctx.textBaseline = "alphabetic";
-        ctx.shadowColor = "rgba(0,0,0,0.75)";
-        ctx.shadowBlur = 18;
+        if (dna.captionStyle.scrim) {
+          ctx.shadowColor = "rgba(0,0,0,0.65)";
+          ctx.shadowBlur = 14;
+        }
         const spaceW = ctx.measureText(" ").width;
         const totalW =
           activeCues.reduce((sum, c) => sum + ctx.measureText(c.word).width, 0) +

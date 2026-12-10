@@ -211,7 +211,25 @@ export function buildDeterministicStoryboard(params: {
   if (params.hasRawVideo) {
     const hookEnd = Math.round(durationFrames * 0.2);
     const outroStart = Math.round(durationFrames * 0.85);
-    const middleLines = safeLines.length >= 3 ? safeLines.slice(1, -1) : [safeLines[0]];
+    let middleLines = safeLines.length >= 3 ? safeLines.slice(1, -1) : [safeLines[0]];
+    if (!params.enforceKineticMiddles && middleLines.length < 2) {
+      const sourceText = (params.transcriptText && params.transcriptText.trim()) || params.prompt;
+      const clauses = sourceText
+        .split(/[.,;!?\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (clauses.length >= 2) {
+        middleLines = clauses.slice(0, 3);
+      } else {
+        const allWords = sourceText.split(/\s+/).filter(Boolean);
+        if (allWords.length >= 6) {
+          const half = Math.ceil(allWords.length / 2);
+          middleLines = [allWords.slice(0, half).join(" "), allWords.slice(half).join(" ")];
+        } else {
+          middleLines = ["Core Message", "Visual Engagement", "Key Takeaway"];
+        }
+      }
+    }
     const m = middleLines.length;
 
     scenes.push({
