@@ -1,11 +1,35 @@
-# Reel SaaS — generated / local-only artefacts (never commit these).
-# The repo is pushed via the UTF-8 snapshot tool: no binaries, no node_modules.
-node_modules/
-dist/
-web/dist/
-phase0/out/
-phase0/uploads/
-*.mp4
-*.mp3
+# Secrets & environment variables
 .env
+.env.*
+*.env
+!.env.example
+
+# Dependencies & build outputs
+node_modules/
+__pycache__/
+*.pyc
+.remotion/
+dist/
+remotion/out/
+saas/client/dist/
+
+# Generated SaaS runtime data & local media workspaces
+saas/data/
+raw footage/
+Export/
+style reference/
+
+# Large video binaries
+*.mp4
+*.m4v
+*.mov
+*.avi
+*.mkv
+*.webm
+
+# Remotion CLI local agent skill docs
+remotion/.agents/
+remotion/.claude/
+
+# OS artifacts
 .DS_Store

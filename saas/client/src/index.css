@@ -1,0 +1,57 @@
+:root {
+  --bg: #fafafa;
+  --panel: #ffffff;
+  --dark: #0a0a0d;
+  --border: #e5e7eb;
+  --ink: #111216;
+  --muted: #6b7280;
+  --indigo: #4b4bff;
+  --indigo-soft: rgba(75, 75, 255, 0.08);
+  font-family: "Geist", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-serif-italic {
+  font-family: "Instrument Serif", Georgia, serif;
+  font-style: italic;
+}
+
+.font-mono {
+  font-family: "Geist Mono", ui-monospace, monospace;
+}
+
+.studio-grid {
+  display: grid;
+  grid-template-columns: 350px minmax(360px, 1fr) 380px;
+  gap: 18px;
+  padding: 18px;
+  max-width: 1640px;
+  width: 100%;
+  margin: 0 auto;
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .studio-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 999px;
+}

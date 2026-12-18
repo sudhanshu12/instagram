@@ -1,0 +1,1336 @@
+{
+  "text": " Agar, if you want your AI agent complete SEO hitagre, then don't forget to install this 4 rep. So first skill is Claude SEO. Your website will complete SEO hitagre. and will tell you where your website is taking it. Second is, geosue Claude. This is a second skill which your website will not be cited. And how much more portion will it be? How can you feature your site? Google AI and Reviews and... Third is, Google Dev2's MCP. So, you will know how your website is showing your browser. And last is, Google Search Console MCP. Google Search Console is the website which you can connect with. And you can also find the data that you can find. So, if you want your 4 rep, then comment your website in the link in the description. And send it to TMS Center.",
+  "segments": [
+    {
+      "id": 0,
+      "seek": 0,
+      "start": 0.0,
+      "end": 3.78,
+      "text": " Agar, if you want your AI agent complete SEO hitagre,",
+      "tokens": [
+        50364,
+        2725,
+        289,
+        11,
+        498,
+        291,
+        528,
+        428,
+        7318,
+        9461,
+        3566,
+        22964,
+        2045,
+        559,
+        265,
+        11,
+        50564
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " Agar,",
+          "start": 0.0,
+          "end": 0.56,
+          "probability": 0.4029150903224945
+        },
+        {
+          "word": " if",
+          "start": 0.7,
+          "end": 0.88,
+          "probability": 0.07977723330259323
+        },
+        {
+          "word": " you",
+          "start": 0.88,
+          "end": 0.92,
+          "probability": 0.9351828694343567
+        },
+        {
+          "word": " want",
+          "start": 0.92,
+          "end": 1.2,
+          "probability": 0.8746951222419739
+        },
+        {
+          "word": " your",
+          "start": 1.2,
+          "end": 1.72,
+          "probability": 0.7018874883651733
+        },
+        {
+          "word": " AI",
+          "start": 1.72,
+          "end": 2.04,
+          "probability": 0.8338648676872253
+        },
+        {
+          "word": " agent",
+          "start": 2.04,
+          "end": 2.38,
+          "probability": 0.634602427482605
+        },
+        {
+          "word": " complete",
+          "start": 2.38,
+          "end": 2.88,
+          "probability": 0.6251689791679382
+        },
+        {
+          "word": " SEO",
+          "start": 2.88,
+          "end": 3.34,
+          "probability": 0.6200171113014221
+        },
+        {
+          "word": " hitagre,",
+          "start": 3.34,
+          "end": 3.78,
+          "probability": 0.39784810940424603
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "seek": 0,
+      "start": 3.96,
+      "end": 5.24,
+      "text": " then don't forget to install this 4 rep.",
+      "tokens": [
+        50564,
+        550,
+        500,
+        380,
+        2870,
+        281,
+        3625,
+        341,
+        1017,
+        1085,
+        13,
+        50664
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " then",
+          "start": 3.96,
+          "end": 4.2,
+          "probability": 0.33856523036956787
+        },
+        {
+          "word": " don't",
+          "start": 4.2,
+          "end": 4.5,
+          "probability": 0.6758043467998505
+        },
+        {
+          "word": " forget",
+          "start": 4.5,
+          "end": 4.5,
+          "probability": 0.9429497122764587
+        },
+        {
+          "word": " to",
+          "start": 4.5,
+          "end": 4.5,
+          "probability": 0.6204821467399597
+        },
+        {
+          "word": " install",
+          "start": 4.5,
+          "end": 4.5,
+          "probability": 0.9915215969085693
+        },
+        {
+          "word": " this",
+          "start": 4.5,
+          "end": 4.54,
+          "probability": 0.43555861711502075
+        },
+        {
+          "word": " 4",
+          "start": 4.54,
+          "end": 4.98,
+          "probability": 0.22029411792755127
+        },
+        {
+          "word": " rep.",
+          "start": 4.98,
+          "end": 5.24,
+          "probability": 0.12705200910568237
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "seek": 0,
+      "start": 6.24,
+      "end": 8.38,
+      "text": " So first skill is Claude SEO.",
+      "tokens": [
+        50664,
+        407,
+        700,
+        5389,
+        307,
+        12947,
+        2303,
+        22964,
+        13,
+        50764
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " So",
+          "start": 6.24,
+          "end": 6.92,
+          "probability": 0.608174741268158
+        },
+        {
+          "word": " first",
+          "start": 6.92,
+          "end": 7.24,
+          "probability": 0.4973997473716736
+        },
+        {
+          "word": " skill",
+          "start": 7.24,
+          "end": 7.62,
+          "probability": 0.6986467242240906
+        },
+        {
+          "word": " is",
+          "start": 7.62,
+          "end": 7.84,
+          "probability": 0.8881850242614746
+        },
+        {
+          "word": " Claude",
+          "start": 7.84,
+          "end": 8.14,
+          "probability": 0.6688109487295151
+        },
+        {
+          "word": " SEO.",
+          "start": 8.14,
+          "end": 8.38,
+          "probability": 0.953072726726532
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "seek": 0,
+      "start": 8.54,
+      "end": 10.8,
+      "text": " Your website will complete SEO hitagre.",
+      "tokens": [
+        50764,
+        2260,
+        3144,
+        486,
+        3566,
+        22964,
+        2045,
+        559,
+        265,
+        13,
+        50864
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " Your",
+          "start": 8.54,
+          "end": 8.78,
+          "probability": 0.5458284616470337
+        },
+        {
+          "word": " website",
+          "start": 8.78,
+          "end": 9.26,
+          "probability": 0.975756824016571
+        },
+        {
+          "word": " will",
+          "start": 9.26,
+          "end": 9.68,
+          "probability": 0.728062629699707
+        },
+        {
+          "word": " complete",
+          "start": 9.68,
+          "end": 9.86,
+          "probability": 0.46820682287216187
+        },
+        {
+          "word": " SEO",
+          "start": 9.86,
+          "end": 10.38,
+          "probability": 0.7837463617324829
+        },
+        {
+          "word": " hitagre.",
+          "start": 10.38,
+          "end": 10.8,
+          "probability": 0.731947273015976
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "seek": 0,
+      "start": 10.92,
+      "end": 13.32,
+      "text": " and will tell you where your website is taking it.",
+      "tokens": [
+        50864,
+        293,
+        486,
+        980,
+        291,
+        689,
+        428,
+        3144,
+        307,
+        1940,
+        309,
+        13,
+        51064
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " and",
+          "start": 10.92,
+          "end": 11.04,
+          "probability": 0.0387018620967865
+        },
+        {
+          "word": " will",
+          "start": 11.04,
+          "end": 11.14,
+          "probability": 0.3963042199611664
+        },
+        {
+          "word": " tell",
+          "start": 11.14,
+          "end": 11.22,
+          "probability": 0.8335528373718262
+        },
+        {
+          "word": " you",
+          "start": 11.22,
+          "end": 11.48,
+          "probability": 0.6453087329864502
+        },
+        {
+          "word": " where",
+          "start": 11.48,
+          "end": 11.94,
+          "probability": 0.4537123739719391
+        },
+        {
+          "word": " your",
+          "start": 11.94,
+          "end": 11.94,
+          "probability": 0.38857489824295044
+        },
+        {
+          "word": " website",
+          "start": 11.94,
+          "end": 12.48,
+          "probability": 0.9502508044242859
+        },
+        {
+          "word": " is",
+          "start": 12.48,
+          "end": 12.72,
+          "probability": 0.9508199691772461
+        },
+        {
+          "word": " taking",
+          "start": 12.72,
+          "end": 13.32,
+          "probability": 0.1124316081404686
+        },
+        {
+          "word": " it.",
+          "start": 13.32,
+          "end": 13.32,
+          "probability": 0.21915028989315033
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "seek": 0,
+      "start": 14.02,
+      "end": 16.4,
+      "text": " Second is, geosue Claude.",
+      "tokens": [
+        51064,
+        5736,
+        307,
+        11,
+        1519,
+        329,
+        622,
+        12947,
+        2303,
+        13,
+        51164
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " Second",
+          "start": 14.02,
+          "end": 14.66,
+          "probability": 0.8564196228981018
+        },
+        {
+          "word": " is,",
+          "start": 14.66,
+          "end": 14.86,
+          "probability": 0.7711864709854126
+        },
+        {
+          "word": " geosue",
+          "start": 15.04,
+          "end": 15.92,
+          "probability": 0.24420475959777832
+        },
+        {
+          "word": " Claude.",
+          "start": 15.92,
+          "end": 16.4,
+          "probability": 0.9038216471672058
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "seek": 0,
+      "start": 16.78,
+      "end": 20.58,
+      "text": " This is a second skill which your website will not be cited.",
+      "tokens": [
+        51164,
+        639,
+        307,
+        257,
+        1150,
+        5389,
+        597,
+        428,
+        3144,
+        486,
+        406,
+        312,
+        30134,
+        13,
+        51414
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " This",
+          "start": 16.78,
+          "end": 16.82,
+          "probability": 0.7019022703170776
+        },
+        {
+          "word": " is",
+          "start": 16.82,
+          "end": 17.02,
+          "probability": 0.9373591542243958
+        },
+        {
+          "word": " a",
+          "start": 17.02,
+          "end": 17.36,
+          "probability": 0.8160208463668823
+        },
+        {
+          "word": " second",
+          "start": 17.36,
+          "end": 17.76,
+          "probability": 0.8811308741569519
+        },
+        {
+          "word": " skill",
+          "start": 17.76,
+          "end": 18.18,
+          "probability": 0.9902446269989014
+        },
+        {
+          "word": " which",
+          "start": 18.18,
+          "end": 18.7,
+          "probability": 0.34640267491340637
+        },
+        {
+          "word": " your",
+          "start": 18.7,
+          "end": 18.9,
+          "probability": 0.5482027530670166
+        },
+        {
+          "word": " website",
+          "start": 18.9,
+          "end": 19.48,
+          "probability": 0.9781991839408875
+        },
+        {
+          "word": " will",
+          "start": 19.48,
+          "end": 20.16,
+          "probability": 0.4966506361961365
+        },
+        {
+          "word": " not",
+          "start": 20.16,
+          "end": 20.24,
+          "probability": 0.9359937310218811
+        },
+        {
+          "word": " be",
+          "start": 20.24,
+          "end": 20.58,
+          "probability": 0.6457001566886902
+        },
+        {
+          "word": " cited.",
+          "start": 20.58,
+          "end": 20.58,
+          "probability": 0.14188224077224731
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "seek": 0,
+      "start": 21.4,
+      "end": 23.48,
+      "text": " And how much more portion will it be?",
+      "tokens": [
+        51414,
+        400,
+        577,
+        709,
+        544,
+        8044,
+        486,
+        309,
+        312,
+        30,
+        51514
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " And",
+          "start": 21.4,
+          "end": 21.64,
+          "probability": 0.22026237845420837
+        },
+        {
+          "word": " how",
+          "start": 21.64,
+          "end": 22.16,
+          "probability": 0.40151846408843994
+        },
+        {
+          "word": " much",
+          "start": 22.16,
+          "end": 22.46,
+          "probability": 0.43499353528022766
+        },
+        {
+          "word": " more",
+          "start": 22.46,
+          "end": 22.66,
+          "probability": 0.23250743746757507
+        },
+        {
+          "word": " portion",
+          "start": 22.66,
+          "end": 23.02,
+          "probability": 0.28135547041893005
+        },
+        {
+          "word": " will",
+          "start": 23.02,
+          "end": 23.48,
+          "probability": 0.24049605429172516
+        },
+        {
+          "word": " it",
+          "start": 23.48,
+          "end": 23.48,
+          "probability": 0.6542686223983765
+        },
+        {
+          "word": " be?",
+          "start": 23.48,
+          "end": 23.48,
+          "probability": 0.5284228324890137
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "seek": 0,
+      "start": 23.48,
+      "end": 25.0,
+      "text": " How can you feature your site?",
+      "tokens": [
+        51514,
+        1012,
+        393,
+        291,
+        4111,
+        428,
+        3621,
+        30,
+        51614
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " How",
+          "start": 23.48,
+          "end": 23.76,
+          "probability": 0.9301041960716248
+        },
+        {
+          "word": " can",
+          "start": 23.76,
+          "end": 24.14,
+          "probability": 0.5782370567321777
+        },
+        {
+          "word": " you",
+          "start": 24.14,
+          "end": 24.34,
+          "probability": 0.9081817865371704
+        },
+        {
+          "word": " feature",
+          "start": 24.34,
+          "end": 25.0,
+          "probability": 0.7111226916313171
+        },
+        {
+          "word": " your",
+          "start": 25.0,
+          "end": 25.0,
+          "probability": 0.5632952451705933
+        },
+        {
+          "word": " site?",
+          "start": 25.0,
+          "end": 25.0,
+          "probability": 0.7043747305870056
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "seek": 0,
+      "start": 25.6,
+      "end": 28.02,
+      "text": " Google AI and Reviews and...",
+      "tokens": [
+        51614,
+        3329,
+        7318,
+        293,
+        19954,
+        82,
+        293,
+        485,
+        51714
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.6345765431722005,
+      "compression_ratio": 1.646090534979424,
+      "no_speech_prob": 0.0682915523648262,
+      "words": [
+        {
+          "word": " Google",
+          "start": 25.6,
+          "end": 26.16,
+          "probability": 0.33616435527801514
+        },
+        {
+          "word": " AI",
+          "start": 26.16,
+          "end": 26.42,
+          "probability": 0.2665572464466095
+        },
+        {
+          "word": " and",
+          "start": 26.42,
+          "end": 26.62,
+          "probability": 0.44779065251350403
+        },
+        {
+          "word": " Reviews",
+          "start": 26.62,
+          "end": 27.02,
+          "probability": 0.6823134124279022
+        },
+        {
+          "word": " and...",
+          "start": 27.02,
+          "end": 28.02,
+          "probability": 0.285187304019928
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "seek": 2802,
+      "start": 29.599999999999998,
+      "end": 33.22,
+      "text": " Third is, Google Dev2's MCP.",
+      "tokens": [
+        50364,
+        12548,
+        307,
+        11,
+        3329,
+        9096,
+        17,
+        311,
+        8797,
+        47,
+        13,
+        50564
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.7703565660413805,
+      "compression_ratio": 1.7046632124352332,
+      "no_speech_prob": 0.035963717848062515,
+      "words": [
+        {
+          "word": " Third",
+          "start": 29.599999999999998,
+          "end": 30.24,
+          "probability": 0.003712635487318039
+        },
+        {
+          "word": " is,",
+          "start": 30.24,
+          "end": 30.68,
+          "probability": 0.21632741391658783
+        },
+        {
+          "word": " Google",
+          "start": 31.06,
+          "end": 31.5,
+          "probability": 0.7236745357513428
+        },
+        {
+          "word": " Dev2's",
+          "start": 31.5,
+          "end": 32.64,
+          "probability": 0.3914739688237508
+        },
+        {
+          "word": " MCP.",
+          "start": 32.64,
+          "end": 33.22,
+          "probability": 0.8221834897994995
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "seek": 2802,
+      "start": 33.32,
+      "end": 38.12,
+      "text": " So, you will know how your website is showing your browser.",
+      "tokens": [
+        50564,
+        407,
+        11,
+        291,
+        486,
+        458,
+        577,
+        428,
+        3144,
+        307,
+        4099,
+        428,
+        11185,
+        13,
+        50764
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.7703565660413805,
+      "compression_ratio": 1.7046632124352332,
+      "no_speech_prob": 0.035963717848062515,
+      "words": [
+        {
+          "word": " So,",
+          "start": 33.32,
+          "end": 33.38,
+          "probability": 0.18252329528331757
+        },
+        {
+          "word": " you",
+          "start": 33.48,
+          "end": 33.56,
+          "probability": 0.11076456308364868
+        },
+        {
+          "word": " will",
+          "start": 33.56,
+          "end": 34.48,
+          "probability": 0.5878111720085144
+        },
+        {
+          "word": " know",
+          "start": 34.48,
+          "end": 35.02,
+          "probability": 0.40682581067085266
+        },
+        {
+          "word": " how",
+          "start": 35.02,
+          "end": 35.84,
+          "probability": 0.1695675402879715
+        },
+        {
+          "word": " your",
+          "start": 35.84,
+          "end": 36.08,
+          "probability": 0.508319079875946
+        },
+        {
+          "word": " website",
+          "start": 36.08,
+          "end": 36.34,
+          "probability": 0.5360853672027588
+        },
+        {
+          "word": " is",
+          "start": 36.34,
+          "end": 36.62,
+          "probability": 0.19648660719394684
+        },
+        {
+          "word": " showing",
+          "start": 36.62,
+          "end": 37.78,
+          "probability": 0.06157872453331947
+        },
+        {
+          "word": " your",
+          "start": 37.78,
+          "end": 38.12,
+          "probability": 0.051321130245923996
+        },
+        {
+          "word": " browser.",
+          "start": 38.12,
+          "end": 38.12,
+          "probability": 0.7508755326271057
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "seek": 2802,
+      "start": 38.24,
+      "end": 41.86,
+      "text": " And last is, Google Search Console MCP.",
+      "tokens": [
+        50764,
+        400,
+        1036,
+        307,
+        11,
+        3329,
+        17180,
+        44152,
+        8797,
+        47,
+        13,
+        50964
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.7703565660413805,
+      "compression_ratio": 1.7046632124352332,
+      "no_speech_prob": 0.035963717848062515,
+      "words": [
+        {
+          "word": " And",
+          "start": 38.24,
+          "end": 38.88,
+          "probability": 0.5437090396881104
+        },
+        {
+          "word": " last",
+          "start": 38.88,
+          "end": 39.96,
+          "probability": 0.3195936679840088
+        },
+        {
+          "word": " is,",
+          "start": 39.96,
+          "end": 40.36,
+          "probability": 0.757707953453064
+        },
+        {
+          "word": " Google",
+          "start": 40.36,
+          "end": 40.6,
+          "probability": 0.9630635380744934
+        },
+        {
+          "word": " Search",
+          "start": 40.6,
+          "end": 40.88,
+          "probability": 0.9276155233383179
+        },
+        {
+          "word": " Console",
+          "start": 40.88,
+          "end": 41.26,
+          "probability": 0.9489614963531494
+        },
+        {
+          "word": " MCP.",
+          "start": 41.26,
+          "end": 41.86,
+          "probability": 0.8698472380638123
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "seek": 2802,
+      "start": 42.42,
+      "end": 46.86,
+      "text": " Google Search Console is the website which you can connect with.",
+      "tokens": [
+        50964,
+        3329,
+        17180,
+        44152,
+        307,
+        264,
+        3144,
+        597,
+        291,
+        393,
+        1745,
+        365,
+        13,
+        51164
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.7703565660413805,
+      "compression_ratio": 1.7046632124352332,
+      "no_speech_prob": 0.035963717848062515,
+      "words": [
+        {
+          "word": " Google",
+          "start": 42.42,
+          "end": 42.58,
+          "probability": 0.5405081510543823
+        },
+        {
+          "word": " Search",
+          "start": 42.58,
+          "end": 42.86,
+          "probability": 0.9516476988792419
+        },
+        {
+          "word": " Console",
+          "start": 42.86,
+          "end": 43.3,
+          "probability": 0.9934449195861816
+        },
+        {
+          "word": " is",
+          "start": 43.3,
+          "end": 44.1,
+          "probability": 0.3537384271621704
+        },
+        {
+          "word": " the",
+          "start": 44.1,
+          "end": 44.32,
+          "probability": 0.2360973358154297
+        },
+        {
+          "word": " website",
+          "start": 44.32,
+          "end": 44.64,
+          "probability": 0.8195104598999023
+        },
+        {
+          "word": " which",
+          "start": 44.64,
+          "end": 45.06,
+          "probability": 0.10560785979032516
+        },
+        {
+          "word": " you",
+          "start": 45.06,
+          "end": 45.86,
+          "probability": 0.566627562046051
+        },
+        {
+          "word": " can",
+          "start": 45.86,
+          "end": 45.86,
+          "probability": 0.8605402112007141
+        },
+        {
+          "word": " connect",
+          "start": 45.86,
+          "end": 46.28,
+          "probability": 0.4204791188240051
+        },
+        {
+          "word": " with.",
+          "start": 46.28,
+          "end": 46.86,
+          "probability": 0.49497777223587036
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "seek": 2802,
+      "start": 46.86,
+      "end": 50.4,
+      "text": " And you can also find the data that you can find.",
+      "tokens": [
+        51164,
+        400,
+        291,
+        393,
+        611,
+        915,
+        264,
+        1412,
+        300,
+        291,
+        393,
+        915,
+        13,
+        51364
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.7703565660413805,
+      "compression_ratio": 1.7046632124352332,
+      "no_speech_prob": 0.035963717848062515,
+      "words": [
+        {
+          "word": " And",
+          "start": 46.86,
+          "end": 47.32,
+          "probability": 0.6328682899475098
+        },
+        {
+          "word": " you",
+          "start": 47.32,
+          "end": 47.58,
+          "probability": 0.2902217507362366
+        },
+        {
+          "word": " can",
+          "start": 47.58,
+          "end": 47.58,
+          "probability": 0.9122099876403809
+        },
+        {
+          "word": " also",
+          "start": 47.58,
+          "end": 47.58,
+          "probability": 0.4037652909755707
+        },
+        {
+          "word": " find",
+          "start": 47.58,
+          "end": 47.58,
+          "probability": 0.2008165419101715
+        },
+        {
+          "word": " the",
+          "start": 47.58,
+          "end": 47.58,
+          "probability": 0.3150721788406372
+        },
+        {
+          "word": " data",
+          "start": 47.58,
+          "end": 47.7,
+          "probability": 0.694661557674408
+        },
+        {
+          "word": " that",
+          "start": 47.7,
+          "end": 48.96,
+          "probability": 0.15583932399749756
+        },
+        {
+          "word": " you",
+          "start": 48.96,
+          "end": 50.1,
+          "probability": 0.1932966262102127
+        },
+        {
+          "word": " can",
+          "start": 50.1,
+          "end": 50.4,
+          "probability": 0.43136826157569885
+        },
+        {
+          "word": " find.",
+          "start": 50.4,
+          "end": 50.4,
+          "probability": 0.1863926649093628
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "seek": 2802,
+      "start": 51.92,
+      "end": 57.22,
+      "text": " So, if you want your 4 rep, then comment your website in the link in the description.",
+      "tokens": [
+        51364,
+        407,
+        11,
+        498,
+        291,
+        528,
+        428,
+        1017,
+        1085,
+        11,
+        550,
+        2871,
+        428,
+        3144,
+        294,
+        264,
+        2113,
+        294,
+        264,
+        3855,
+        13,
+        51664
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.7703565660413805,
+      "compression_ratio": 1.7046632124352332,
+      "no_speech_prob": 0.035963717848062515,
+      "words": [
+        {
+          "word": " So,",
+          "start": 51.92,
+          "end": 52.16,
+          "probability": 0.6321694850921631
+        },
+        {
+          "word": " if",
+          "start": 52.28,
+          "end": 52.56,
+          "probability": 0.3776719570159912
+        },
+        {
+          "word": " you",
+          "start": 52.56,
+          "end": 52.8,
+          "probability": 0.9668272733688354
+        },
+        {
+          "word": " want",
+          "start": 52.8,
+          "end": 52.94,
+          "probability": 0.27946025133132935
+        },
+        {
+          "word": " your",
+          "start": 52.94,
+          "end": 53.2,
+          "probability": 0.020534725859761238
+        },
+        {
+          "word": " 4",
+          "start": 53.2,
+          "end": 53.32,
+          "probability": 0.14282649755477905
+        },
+        {
+          "word": " rep,",
+          "start": 53.32,
+          "end": 53.62,
+          "probability": 0.002472925465553999
+        },
+        {
+          "word": " then",
+          "start": 53.86,
+          "end": 54.88,
+          "probability": 0.4431459903717041
+        },
+        {
+          "word": " comment",
+          "start": 54.88,
+          "end": 55.12,
+          "probability": 0.6639339327812195
+        },
+        {
+          "word": " your",
+          "start": 55.12,
+          "end": 55.36,
+          "probability": 0.12657199800014496
+        },
+        {
+          "word": " website",
+          "start": 55.36,
+          "end": 55.64,
+          "probability": 0.01238253340125084
+        },
+        {
+          "word": " in",
+          "start": 55.64,
+          "end": 55.92,
+          "probability": 0.34800827503204346
+        },
+        {
+          "word": " the",
+          "start": 55.92,
+          "end": 56.64,
+          "probability": 0.4715687334537506
+        },
+        {
+          "word": " link",
+          "start": 56.64,
+          "end": 56.7,
+          "probability": 0.27551496028900146
+        },
+        {
+          "word": " in",
+          "start": 56.7,
+          "end": 57.22,
+          "probability": 0.26879337430000305
+        },
+        {
+          "word": " the",
+          "start": 57.22,
+          "end": 57.22,
+          "probability": 0.6849034428596497
+        },
+        {
+          "word": " description.",
+          "start": 57.22,
+          "end": 57.22,
+          "probability": 0.4013623893260956
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "seek": 5722,
+      "start": 57.22,
+      "end": 57.88,
+      "text": " And send it to TMS Center.",
+      "tokens": [
+        50364,
+        400,
+        2845,
+        309,
+        281,
+        314,
+        10288,
+        5169,
+        13,
+        50464
+      ],
+      "temperature": 0.0,
+      "avg_logprob": -0.7545896876942028,
+      "compression_ratio": 0.8125,
+      "no_speech_prob": 0.5287840366363525,
+      "words": [
+        {
+          "word": " And",
+          "start": 57.22,
+          "end": 57.38,
+          "probability": 0.00025026529328897595
+        },
+        {
+          "word": " send",
+          "start": 57.38,
+          "end": 57.38,
+          "probability": 0.0026961660478264093
+        },
+        {
+          "word": " it",
+          "start": 57.38,
+          "end": 57.38,
+          "probability": 0.34588778018951416
+        },
+        {
+          "word": " to",
+          "start": 57.38,
+          "end": 57.38,
+          "probability": 0.3208323121070862
+        },
+        {
+          "word": " TMS",
+          "start": 57.38,
+          "end": 57.58,
+          "probability": 0.3582301400601864
+        },
+        {
+          "word": " Center.",
+          "start": 57.58,
+          "end": 57.88,
+          "probability": 0.10651572793722153
+        }
+      ]
+    }
+  ],
+  "language": "hi"
+}
